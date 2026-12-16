@@ -1,0 +1,13 @@
+{
+  "name": "jp-academic-ppt-marketplace",
+  "owner": {
+    "name": "pipi242526"
+  },
+  "plugins": [
+    {
+      "name": "jp-academic-ppt",
+      "description": "日本大学发表・ゼミ汇报・研究发表专用「去 AI 味、基础扎实、有松弛感」PPT 制作与质检插件：含开工省 Token 定调、10 套低饱和日式学术配色盲选、python-pptx 原生生成（全链路东亚字体锁定与防重叠柱图）及自动视觉质检闭环。",
+      "source": "./plugins/jp-academic-ppt"
+    }
+  ]
+}

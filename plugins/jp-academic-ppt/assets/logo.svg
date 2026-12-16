@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <!-- Deep velvety matte Slate Navy architectural backdrop -->
+    <linearGradient id="tileBg" x1="0.15" y1="0.05" x2="0.85" y2="0.95">
+      <stop offset="0%" stop-color="#315688"/>
+      <stop offset="55%" stop-color="#25426B"/>
+      <stop offset="100%" stop-color="#1B3152"/>
+    </linearGradient>
+    <!-- Whisper-soft inner top rim light -->
+    <linearGradient id="rimLight" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.28"/>
+      <stop offset="35%" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#0A1526" stop-opacity="0.22"/>
+    </linearGradient>
+    <!-- Pure Japanese washi-white slide card -->
+    <linearGradient id="cardBg" x1="0" y1="0" x2="0.2" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#F6F8FB"/>
+    </linearGradient>
+    <!-- Warm Japanese Terracotta / Vermilion accent -->
+    <linearGradient id="accentWarm" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#DC7D3B"/>
+      <stop offset="100%" stop-color="#BE5E22"/>
+    </linearGradient>
+    <!-- Refined Slate Navy main bar -->
+    <linearGradient id="barMain" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#33598E"/>
+      <stop offset="100%" stop-color="#25426B"/>
+    </linearGradient>
+    <!-- Subtle grounded paper drop shadow -->
+    <filter id="cardShadow" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#0C192C" flood-opacity="0.34"/>
+    </filter>
+  </defs>
+
+  <!-- Outer rounded-square macOS-style icon tile (~10% safe padding baked in) -->
+  <rect x="48" y="48" width="416" height="416" rx="96" fill="url(#tileBg)"/>
+  <rect x="49.5" y="49.5" width="413" height="413" rx="94.5" fill="none" stroke="url(#rimLight)" stroke-width="3"/>
+
+  <!-- Subtle stacked back slide peeking neatly behind (signals presentation deck) -->
+  <rect x="118" y="114" width="276" height="196" rx="18" fill="#FFFFFF" fill-opacity="0.16"/>
+
+  <!-- Primary crisp Japanese academic slide sheet -->
+  <g filter="url(#cardShadow)">
+    <rect x="96" y="138" width="320" height="236" rx="22" fill="url(#cardBg)"/>
+  </g>
+
+  <!-- Minimalist header bar + hairline rule (no top-right badge!) -->
+  <rect x="124" y="166" width="124" height="15" rx="4" fill="#25426B"/>
+  <rect x="124" y="194" width="264" height="3" rx="1.5" fill="#DFE6EF"/>
+
+  <!-- Left panel: soft mist focus tile + warm Japanese hanko accent + crisp typography bars -->
+  <rect x="124" y="214" width="110" height="114" rx="10" fill="#EFF3F8"/>
+  <rect x="142" y="232" width="34" height="34" rx="8" fill="url(#accentWarm)"/>
+  <!-- Delicate inner hanko geometric dot -->
+  <circle cx="159" cy="249" r="6" fill="#FFFFFF" fill-opacity="0.9"/>
+  <rect x="142" y="280" width="74" height="10" rx="3" fill="#4E6075"/>
+  <rect x="142" y="300" width="52" height="10" rx="3" fill="#8C9CAD"/>
+
+  <!-- Right panel: 3 clean ascending 2D chart columns (anti-overlap rhythm) -->
+  <rect x="260" y="274" width="30" height="50" rx="5" fill="#AEBFD4"/>
+  <rect x="304" y="248" width="30" height="76" rx="5" fill="url(#barMain)"/>
+  <rect x="348" y="220" width="30" height="104" rx="5" fill="url(#accentWarm)"/>
+  <!-- Crisp chart baseline -->
+  <rect x="252" y="324" width="136" height="4" rx="2" fill="#25426B"/>
+
+  <!-- Signature Japanese footer baseline: left citation bar, right plain page dot -->
+  <rect x="124" y="348" width="84" height="6" rx="3" fill="#B5C1CE"/>
+  <circle cx="382" cy="351" r="4.5" fill="#7D8C9C"/>
+</svg>

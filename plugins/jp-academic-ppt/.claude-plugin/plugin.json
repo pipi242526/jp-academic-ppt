@@ -1,0 +1,21 @@
+{
+  "name": "jp-academic-ppt",
+  "version": "1.1.0",
+  "description": "日本大学发表・ゼミ汇报・研究发表专用「去 AI 味、基础扎实、有松弛感」PPT 制作与质检插件（10 套低饱和日式配色盲选 + python-pptx 原生可编辑生成 + 全链路东亚字体锁定 + 真字体渲染与自动质检闭环）。",
+  "author": {
+    "name": "pipi242526",
+    "url": "https://github.com/pipi242526"
+  },
+  "homepage": "https://github.com/pipi242526/jp-academic-ppt",
+  "repository": "https://github.com/pipi242526/jp-academic-ppt",
+  "license": "MIT",
+  "keywords": [
+    "ppt",
+    "pptx",
+    "presentation",
+    "japanese",
+    "academic",
+    "slides",
+    "de-ai"
+  ]
+}

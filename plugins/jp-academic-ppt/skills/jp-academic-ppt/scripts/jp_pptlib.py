@@ -1,0 +1,695 @@
+# -*- coding: utf-8 -*-
+"""
+jp_pptlib.py — Reusable python-pptx helper library for clean, de-AI'd Japanese academic slides.
+
+Features:
+- 10 curated low-saturation Japanese academic color palettes (01..10) + blend_white() diagram shades
+- Strict East-Asian XML font binding (a:latin / a:ea / a:cs -> メイリオ) for Mac/Win parity
+- Pure white header (single soft hairline, NO top-right badge) + unified footer (left citation, right plain page number)
+- Zero AI-slop primitives (right-angle rects only, shadow=False, 3-line Japanese academic tables)
+- Optical vertical centering helper center_y(block_h) to prevent top-heavy bottom-void slides
+- Anti-distortion picture_fit (cover / contain) and native speaker notes helper
+"""
+import io, math, os
+from PIL import Image
+from pptx import Presentation
+from pptx.util import Cm, Pt
+from pptx.dml.color import RGBColor
+from pptx.enum.shapes import MSO_SHAPE
+from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
+from pptx.enum.dml import MSO_LINE_DASH_STYLE
+from pptx.oxml.ns import qn
+from lxml import etree
+
+# ==============================================================================
+# CANVAS & STAGE CONSTANTS (16:9 widescreen, cm)
+# ==============================================================================
+SLIDE_W   = 33.867
+SLIDE_H   = 19.05
+MARGIN_X  = 2.2
+CW        = SLIDE_W - 2 * MARGIN_X   # 29.467 cm
+HEADER_Y  = 2.55                     # Header bottom hairline
+FOOTER_Y  = 17.55                    # Footer baseline top
+STAGE_TOP = 2.65
+STAGE_BOT = 17.20                    # Effective stage height = 14.55 cm
+FONT_JA   = "メイリオ"
+
+# ==============================================================================
+# 10 CURATED LOW-SATURATION JAPANESE ACADEMIC PALETTES
+# ==============================================================================
+PALETTES = {
+    "01": {"name": "石板蓝 Slate Navy",     "main": "2B4C7E", "tint": "F3F6FA", "accent": "C86D2D", "ink": "2B333E", "sub": "5A6572", "rule": "DCE4EC"},
+    "02": {"name": "浅葱青 Asagi Teal",     "main": "26687A", "tint": "F1F7F8", "accent": "C96A4B", "ink": "263338", "sub": "58686E", "rule": "D9E7EA"},
+    "03": {"name": "苔青绿 Soft Sage",      "main": "3B6E5C", "tint": "F2F7F5", "accent": "C97B36", "ink": "2A3330", "sub": "5A6662", "rule": "DAE6E1"},
+    "04": {"name": "温润栗棕 Warm Umber",   "main": "6B4E3D", "tint": "F8F5F2", "accent": "3D6B7E", "ink": "332E2B", "sub": "6B615B", "rule": "E8E0DA"},
+    "05": {"name": "淡墨紫 Muted Indigo",   "main": "524B75", "tint": "F5F4F9", "accent": "C27840", "ink": "2E2C38", "sub": "625F70", "rule": "E2E0EC"},
+    "06": {"name": "胭脂红 Muted Burgundy", "main": "7D3542", "tint": "FAF3F4", "accent": "3B6778", "ink": "332A2C", "sub": "6B5D60", "rule": "EBDDE0"},
+    "07": {"name": "银灰极简 Graphite",     "main": "3D454D", "tint": "F4F5F6", "accent": "B84A39", "ink": "262A2E", "sub": "60676E", "rule": "DFE3E6"},
+    "08": {"name": "暖沙橄榄 Olive Sand",   "main": "5A6E45", "tint": "F5F7F2", "accent": "B86B43", "ink": "2E332A", "sub": "60695A", "rule": "E1E7DA"},
+    "09": {"name": "雾霾蓝灰 Dusty Blue",   "main": "4A6580", "tint": "F3F6F9", "accent": "C77A4A", "ink": "2C343D", "sub": "5E6975", "rule": "DEE5EC"},
+    "10": {"name": "陶土暖橙 Terracotta",   "main": "A65437", "tint": "FAF4F1", "accent": "355C73", "ink": "362C29", "sub": "6E5E59", "rule": "EDE1DC"},
+}
+
+
+def get_palette(code: str = "01") -> dict:
+    key = str(code).zfill(2)
+    if key not in PALETTES:
+        raise ValueError(f"Unknown palette code '{code}'. Choose 01..10.")
+    p = dict(PALETTES[key])
+    p["bg"] = "FFFFFF"
+    return p
+
+
+def blend_white(hex_str: str, alpha: float) -> str:
+    """Blend a hex color with pure white (alpha=1.0 -> original, alpha=0.2 -> very pale)."""
+    h = hex_str.lstrip("#")
+    r, g, b = (int(h[i:i+2], 16) for i in (0, 2, 4))
+    nr = int(round(r * alpha + 255 * (1 - alpha)))
+    ng = int(round(g * alpha + 255 * (1 - alpha)))
+    nb = int(round(b * alpha + 255 * (1 - alpha)))
+    return f"{nr:02X}{ng:02X}{nb:02X}"
+
+
+def rgb(hex_str: str) -> RGBColor:
+    return RGBColor.from_string(hex_str.lstrip("#"))
+
+
+def center_y(block_h_cm: float, optical_shift_cm: float = -0.15) -> float:
+    """Compute top Y (cm) to vertically center a content block inside the effective stage."""
+    stage_h = STAGE_BOT - STAGE_TOP
+    y = STAGE_TOP + (stage_h - block_h_cm) / 2.0 + optical_shift_cm
+    return max(STAGE_TOP + 0.5, y)
+
+
+# ==============================================================================
+# PRESENTATION & TEXT PRIMITIVES
+# ==============================================================================
+def _lock_package_themes(package, font_name: str = FONT_JA):
+    """Rewrite every ppt/theme/theme*.xml (slideMaster Part + notesMaster XmlPart) so PowerPoint
+    NEVER falls back to 宋体 / ＭＳ Ｐゴシック / Calibri in charts, notes, or new boxes."""
+    for tp in package.iter_parts():
+        if "/theme/theme" not in str(tp.partname) or not str(tp.partname).endswith(".xml"):
+            continue
+        is_xml_part = hasattr(tp, "_element") and tp._element is not None
+        root = tp._element if is_xml_part else etree.fromstring(tp.blob)
+        changed = False
+        for scheme_tag in ("a:majorFont", "a:minorFont"):
+            node = root.find(f".//{qn(scheme_tag)}")
+            if node is None:
+                continue
+            for tag in ("a:latin", "a:ea", "a:cs"):
+                el = node.find(qn(tag))
+                if el is not None and el.get("typeface") != font_name:
+                    el.set("typeface", font_name)
+                    changed = True
+            for f_el in node.findall(qn("a:font")):
+                if f_el.get("script") in ("Jpan", "Hans", "Hant") and f_el.get("typeface") != font_name:
+                    f_el.set("typeface", font_name)
+                    changed = True
+        if changed and not is_xml_part:
+            tp._blob = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+
+
+def set_theme_font(prs: Presentation, font_name: str = FONT_JA):
+    _lock_package_themes(prs.part.package, font_name=font_name)
+
+
+def init_presentation(font_name: str = FONT_JA) -> Presentation:
+    prs = Presentation()
+    prs.slide_width = Cm(SLIDE_W)
+    prs.slide_height = Cm(SLIDE_H)
+    set_theme_font(prs, font_name=font_name)
+    return prs
+
+
+def set_slide_bg(slide, hex_str: str = "FFFFFF"):
+    fill = slide.background.fill
+    fill.solid()
+    fill.fore_color.rgb = rgb(hex_str)
+
+
+def _set_rpr_fonts(rPr, font_name: str = FONT_JA, lang: str = "ja-JP"):
+    """Write a:latin, a:ea, a:cs + lang='ja-JP' in strict ECMA-376 child element order."""
+    rPr.set("lang", lang)
+    # Remove existing font children so we reinsert in exact schema order before hlinkClick/rtl/extLst
+    for tag in ("a:latin", "a:ea", "a:cs"):
+        old = rPr.find(qn(tag))
+        if old is not None:
+            rPr.remove(old)
+    # Find insertion point (before a:sym, a:hlinkClick, a:hlinkMouseOver, a:rtl, a:extLst)
+    after_tags = {qn("a:sym"), qn("a:hlinkClick"), qn("a:hlinkMouseOver"), qn("a:rtl"), qn("a:extLst")}
+    ins_idx = len(rPr)
+    for i, ch in enumerate(rPr):
+        if ch.tag in after_tags:
+            ins_idx = i
+            break
+    for offset, tag in enumerate(("a:latin", "a:ea", "a:cs")):
+        el = etree.Element(qn(tag))
+        el.set("typeface", font_name)
+        rPr.insert(ins_idx + offset, el)
+
+
+def apply_font(run, size_pt: float, bold: bool = False, color: str = "2B333E",
+               italic: bool = False, font_name: str = FONT_JA, lang: str = "ja-JP"):
+    f = run.font
+    f.name = font_name
+    f.size = Pt(size_pt)
+    f.bold = bold
+    f.italic = italic
+    f.color.rgb = rgb(color)
+    rPr = run._r.get_or_add_rPr()
+    _set_rpr_fonts(rPr, font_name=font_name, lang=lang)
+
+
+def _append_br_with_rpr(p, size_pt: float, bold: bool = False, color: str = "2B333E",
+                        italic: bool = False, font_name: str = FONT_JA, lang: str = "ja-JP"):
+    """Append a schema-valid OOXML soft line break (<a:br><a:rPr .../></a:br>) so PowerPoint
+    NEVER treats \\n inside <a:t> as a hard paragraph break that injects space_after mid-paragraph."""
+    br = etree.SubElement(p._p, qn("a:br"))
+    rPr = etree.SubElement(br, qn("a:rPr"))
+    rPr.set("lang", lang)
+    rPr.set("sz", str(int(round(size_pt * 100))))
+    rPr.set("b", "1" if bold else "0")
+    rPr.set("i", "1" if italic else "0")
+    sf = etree.SubElement(rPr, qn("a:solidFill"))
+    clr = etree.SubElement(sf, qn("a:srgbClr"))
+    clr.set("val", color.lstrip("#"))
+    _set_rpr_fonts(rPr, font_name=font_name, lang=lang)
+    return br
+
+
+def lock_chart_fonts(chart, font_name: str = FONT_JA, lang: str = "ja-JP"):
+    """Force a:latin, a:ea, a:cs = font_name and lang='ja-JP' on EVERY text element inside a chart XML
+    (legend, category axis, value axis, data labels, title, and root chartSpace/txPr).
+    Eliminates PowerPoint falling back to 宋体 / ＭＳ Ｐゴシック on CJK chart labels."""
+    cs = chart._chartSpace
+    # Ensure root c:txPr exists with locked font
+    root_txPr = cs.find(qn("c:txPr"))
+    if root_txPr is None:
+        root_txPr = etree.SubElement(cs, qn("c:txPr"))
+        etree.SubElement(root_txPr, qn("a:bodyPr"))
+        etree.SubElement(root_txPr, qn("a:lstStyle"))
+        p = etree.SubElement(root_txPr, qn("a:p"))
+        pPr = etree.SubElement(p, qn("a:pPr"))
+        etree.SubElement(pPr, qn("a:defRPr"))
+    for d in cs.findall(f".//{qn('a:defRPr')}"):
+        _set_rpr_fonts(d, font_name=font_name, lang=lang)
+    for ep in cs.findall(f".//{qn('a:endParaRPr')}"):
+        _set_rpr_fonts(ep, font_name=font_name, lang=lang)
+
+
+def _est_meiryo_label_w_cm(text: str, size_pt: float, bold: bool = True) -> float:
+    """Conservative width estimate (cm) for a chart data label in Meiryo (+8% Mac CoreText safety margin)."""
+    em = sum(
+        0.32 if ch in ".,:" else (0.95 if ch == "%" else (0.64 if ord(ch) < 128 else 1.04))
+        for ch in text
+    )
+    if bold:
+        em *= 1.04
+    return em * size_pt * 0.0352778 * 1.08
+
+
+def style_chart_minimal(chart, pal: dict, vmax: float, chart_width_cm: float = 18.6,
+                        num_fmt: str = '0.0"%"', show_legend: bool = True,
+                        major_unit: float = None, label_pt: float = None,
+                        cat_pt: float = None, val_pt: float = 12.0, legend_pt: float = 13.0,
+                        font_name: str = FONT_JA):
+    """Apply calm 2D de-AI'd styling + strict East-Asian font locking + anti-collision bar spacing
+    and auto-fitted data-label sizing to any native PowerPoint embedded Excel column chart."""
+    from pptx.enum.chart import XL_LEGEND_POSITION, XL_LABEL_POSITION
+
+    chart.has_title = False
+    plot = chart.plots[0]
+    series_list = list(plot.series)
+    cats = [str(c.label) for c in plot.categories]
+    n_ser = max(1, len(series_list))
+    n_cat = max(1, len(cats))
+
+    # Anti-collision clustered column bar geometry
+    if n_ser >= 2:
+        plot.gap_width = 65      # Crisp cluster separation
+        plot.overlap = -22       # 22% bar-width air gap BETWEEN paired bars -> prevents label collision!
+    else:
+        plot.gap_width = 95
+        plot.overlap = 0
+
+    # Compute real bar width & center-to-center distance (cm) to auto-fit data-label & category-axis sizes
+    plot_w_cm = chart_width_cm * 0.86
+    slot_w_cm = plot_w_cm / n_cat
+    overlap_gap_ratio = max(0.0, -plot.overlap / 100.0)
+    units_per_slot = n_ser + max(0, n_ser - 1) * overlap_gap_ratio + (plot.gap_width / 100.0)
+    bar_w_cm = slot_w_cm / units_per_slot
+    inter_gap_cm = bar_w_cm * overlap_gap_ratio
+    center_dist_cm = bar_w_cm + inter_gap_cm
+
+    # Build representative formatted sample labels from actual chart values
+    sample_labels = []
+    suffix = ""
+    if '"' in num_fmt:
+        parts = num_fmt.split('"')
+        if len(parts) >= 2:
+            suffix = parts[1]
+    decimals = 1 if "0.0" in num_fmt else 0
+    for ser in series_list:
+        for v in ser.values:
+            if v is not None:
+                sample_labels.append(f"{float(v):.{decimals}f}{suffix}")
+    longest_lbl = max(sample_labels, key=len) if sample_labels else "99.9%"
+
+    # Auto-fit data label font size so label fits cleanly inside bar width (never touches neighbor bar or label!)
+    if label_pt is None:
+        chosen_lbl_pt = 13.5 if n_ser == 1 else 12.0
+        for cand in (13.5, 13.0, 12.0, 11.5, 11.0, 10.5, 10.0, 9.5):
+            if cand > chosen_lbl_pt:
+                continue
+            lw = _est_meiryo_label_w_cm(longest_lbl, cand, bold=True)
+            if n_ser == 1:
+                if lw <= bar_w_cm * 1.15:
+                    chosen_lbl_pt = cand
+                    break
+            else:
+                if lw <= bar_w_cm * 0.96 and (lw + 0.30) <= center_dist_cm:
+                    chosen_lbl_pt = cand
+                    break
+        else:
+            chosen_lbl_pt = 9.5
+        label_pt = chosen_lbl_pt
+
+    # Auto-fit category axis font size so adjacent category names never crowd each other
+    if cat_pt is None:
+        longest_cat_line = max((line for c in cats for line in c.split("\n")), key=len, default="")
+        chosen_cat_pt = 13.5
+        for cand in (13.5, 13.0, 12.5, 12.0, 11.5, 11.0):
+            cw_est = _est_meiryo_label_w_cm(longest_cat_line, cand, bold=False)
+            if cw_est <= slot_w_cm * 0.88:
+                chosen_cat_pt = cand
+                break
+        else:
+            chosen_cat_pt = 11.0
+        cat_pt = chosen_cat_pt
+
+    # Legend
+    chart.has_legend = show_legend
+    if show_legend:
+        chart.legend.position = XL_LEGEND_POSITION.TOP
+        chart.legend.include_in_layout = False
+        chart.legend.font.name = font_name
+        chart.legend.font.size = Pt(legend_pt)
+        chart.legend.font.color.rgb = rgb(pal["sub"])
+
+    # Value axis (strictly starts at 0)
+    va = chart.value_axis
+    va.minimum_scale = 0.0
+    va.maximum_scale = float(vmax)
+    if major_unit is not None:
+        va.major_unit = float(major_unit)
+    va.has_major_gridlines = True
+    va.major_gridlines.format.line.color.rgb = rgb(pal["rule"])
+    va.major_gridlines.format.line.width = Pt(0.5)
+    va.format.line.fill.background()
+    va.tick_labels.font.name = font_name
+    va.tick_labels.font.size = Pt(val_pt)
+    va.tick_labels.font.color.rgb = rgb(pal["sub"])
+
+    # Category axis
+    ca = chart.category_axis
+    ca.format.line.color.rgb = rgb(pal["main"])
+    ca.format.line.width = Pt(1.0)
+    ca.tick_labels.font.name = font_name
+    ca.tick_labels.font.size = Pt(cat_pt)
+    ca.tick_labels.font.color.rgb = rgb(pal["ink"])
+
+    # Data labels
+    plot.has_data_labels = True
+    dl = plot.data_labels
+    dl.position = XL_LABEL_POSITION.OUTSIDE_END
+    dl.number_format = num_fmt
+    dl.font.name = font_name
+    dl.font.size = Pt(label_pt)
+    dl.font.bold = True
+    dl.font.color.rgb = rgb(pal["ink"])
+    # Disable stray leader lines on bar labels
+    dl_el = dl._element
+    sll = dl_el.find(qn("c:showLeaderLines"))
+    if sll is not None:
+        sll.set("val", "0")
+
+    # Remove default chart outer border & background fill
+    cs = chart._chartSpace
+    spPr = cs.find(qn("c:spPr"))
+    if spPr is None:
+        spPr = etree.SubElement(cs, qn("c:spPr"))
+    for tag in ("a:ln", "a:solidFill", "a:noFill"):
+        el = spPr.find(qn(tag))
+        if el is not None:
+            spPr.remove(el)
+    etree.SubElement(spPr, qn("a:noFill"))
+    ln = etree.SubElement(spPr, qn("a:ln"))
+    etree.SubElement(ln, qn("a:noFill"))
+
+    # CRITICAL: Lock a:latin + a:ea + a:cs = font_name + lang='ja-JP' on EVERY chart text element!
+    lock_chart_fonts(chart, font_name=font_name)
+    return {"bar_w_cm": bar_w_cm, "inter_gap_cm": inter_gap_cm, "label_pt": label_pt, "cat_pt": cat_pt}
+
+
+def add_rect(slide, x, y, w, h, fill=None, line=None, line_w=0.75, dash=False, name=None):
+    """Right-angle rectangle ONLY (anti-AI-slop: never roundRect, never shadow)."""
+    shp = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Cm(x), Cm(y), Cm(w), Cm(h))
+    if name:
+        shp.name = name
+    if fill:
+        shp.fill.solid()
+        shp.fill.fore_color.rgb = rgb(fill)
+    else:
+        shp.fill.background()
+    if line:
+        shp.line.color.rgb = rgb(line)
+        shp.line.width = Pt(line_w)
+        if dash:
+            shp.line.dash_style = MSO_LINE_DASH_STYLE.DASH
+    else:
+        shp.line.fill.background()
+    shp.shadow.inherit = False
+    return shp
+
+
+def add_line(slide, x1, y1, x2, y2, color="DCE4EC", width_pt=0.75, dash=False, name=None):
+    conn = slide.shapes.add_connector(1, Cm(x1), Cm(y1), Cm(x2), Cm(y2))
+    if name:
+        conn.name = name
+    conn.line.color.rgb = rgb(color)
+    conn.line.width = Pt(width_pt)
+    if dash:
+        conn.line.dash_style = MSO_LINE_DASH_STYLE.DASH
+    conn.shadow.inherit = False
+    return conn
+
+
+def add_freeform_polygon(slide, pts_cm, fill_hex, line_hex=None, line_w=0.75, name=None):
+    x0, y0 = pts_cm[0]
+    fb = slide.shapes.build_freeform(Cm(x0), Cm(y0))
+    fb.add_line_segments([(Cm(x), Cm(y)) for x, y in pts_cm[1:]], close=True)
+    shp = fb.convert_to_shape()
+    if name:
+        shp.name = name
+    shp.fill.solid()
+    shp.fill.fore_color.rgb = rgb(fill_hex)
+    if line_hex:
+        shp.line.color.rgb = rgb(line_hex)
+        shp.line.width = Pt(line_w)
+    else:
+        shp.line.fill.background()
+    shp.shadow.inherit = False
+    return shp
+
+
+def add_textbox(slide, x, y, w, h, paragraphs, align=PP_ALIGN.LEFT, anchor=MSO_ANCHOR.TOP,
+                margin_lr=0.05, margin_tb=0.04, name=None, font_name=FONT_JA):
+    tb = slide.shapes.add_textbox(Cm(x), Cm(y), Cm(w), Cm(h))
+    if name:
+        tb.name = name
+    tf = tb.text_frame
+    tf.word_wrap = True
+    tf.margin_left = Cm(margin_lr)
+    tf.margin_right = Cm(margin_lr)
+    tf.margin_top = Cm(margin_tb)
+    tf.margin_bottom = Cm(margin_tb)
+    tf.vertical_anchor = anchor
+
+    for idx, pspec in enumerate(paragraphs):
+        p = tf.paragraphs[0] if idx == 0 else tf.add_paragraph()
+        p.alignment = pspec.get("align", align)
+        p.line_spacing = pspec.get("line_spacing", 1.2)
+        p.space_after = Pt(pspec.get("space_after", 4))
+        if pspec.get("space_before"):
+            p.space_before = Pt(pspec["space_before"])
+        if pspec.get("left_indent_cm"):
+            pPr = p._p.get_or_add_pPr()
+            pPr.set("marL", str(int(Cm(pspec["left_indent_cm"]))))
+        if pspec.get("hanging_cm"):
+            hc = pspec["hanging_cm"]
+            pPr = p._p.get_or_add_pPr()
+            pPr.set("marL", str(int(Cm(hc))))
+            pPr.set("indent", str(int(-Cm(hc))))
+        for seg in pspec["runs"]:
+            txt = seg[0]
+            sz = seg[1]
+            bd = seg[2] if len(seg) > 2 else False
+            col = seg[3] if len(seg) > 3 else "2B333E"
+            it = seg[4] if len(seg) > 4 else False
+            parts = str(txt).split("\n")
+            for pi, part in enumerate(parts):
+                if pi > 0:
+                    _append_br_with_rpr(p, sz, bold=bd, color=col, italic=it, font_name=font_name)
+                if part:
+                    r = p.add_run()
+                    r.text = part
+                    apply_font(r, sz, bold=bd, color=col, italic=it, font_name=font_name)
+    return tb
+
+
+def add_header(slide, title: str, page_num: int, pal: dict, citation: str = None, title_pt: float = 28):
+    """Standard Japanese minimal header (no top-right badge) + unified bottom footer (left citation, right plain page)."""
+    set_slide_bg(slide, pal["bg"])
+    add_textbox(
+        slide, MARGIN_X, 0.85, CW, 1.55,
+        [{"runs": [(title, title_pt, True, pal["ink"])], "line_spacing": 1.1, "space_after": 0}],
+        anchor=MSO_ANCHOR.MIDDLE, name="SlideTitle"
+    )
+    add_line(slide, MARGIN_X, HEADER_Y, SLIDE_W - MARGIN_X, HEADER_Y, color=pal["rule"], width_pt=1.0, name="HeaderRule")
+    if citation:
+        add_textbox(
+            slide, MARGIN_X, FOOTER_Y, CW - 3.0, 0.8,
+            [{"runs": [(citation, 13, False, pal["sub"])], "align": PP_ALIGN.LEFT, "space_after": 0}],
+            anchor=MSO_ANCHOR.BOTTOM, name="SlideCitation"
+        )
+    add_textbox(
+        slide, SLIDE_W - MARGIN_X - 2.5, FOOTER_Y, 2.5, 0.8,
+        [{"runs": [(str(page_num), 13, False, pal["sub"])], "align": PP_ALIGN.RIGHT, "space_after": 0}],
+        anchor=MSO_ANCHOR.BOTTOM, name="PageNumber"
+    )
+
+
+def add_cover(prs: Presentation, title_lines: list, meta_lines: list, pal: dict, notes: str = None):
+    """Pure white minimalist Japanese academic cover (no decorative bars/lines, no page number)."""
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    set_slide_bg(slide, pal["bg"])
+    title_paras = [
+        {"runs": [(t, 38, True, pal["ink"])], "line_spacing": 1.15, "space_after": 12 if i < len(title_lines) - 1 else 0}
+        for i, t in enumerate(title_lines)
+    ]
+    add_textbox(slide, MARGIN_X + 0.4, 5.2, 28.0, 5.4, title_paras, name="CoverTitle")
+    meta_paras = []
+    for i, m in enumerate(meta_lines):
+        is_last = (i == len(meta_lines) - 1)
+        meta_paras.append({
+            "runs": [(m, 22, is_last, pal["main"] if is_last else pal["sub"])],
+            "line_spacing": 1.2, "space_after": 0 if is_last else 8
+        })
+    add_textbox(slide, MARGIN_X + 0.4, 12.2, 26.0, max(4.6, len(meta_lines) * 1.5), meta_paras, name="CoverAuthor")
+    if notes:
+        add_notes(slide, notes)
+    return slide
+
+
+def set_cell_borders(cell, top=None, bottom=None, left=None, right=None):
+    tcPr = cell._tc.get_or_add_tcPr()
+    for side, spec in (("lnT", top), ("lnB", bottom), ("lnL", left), ("lnR", right)):
+        existing = tcPr.find(qn(f"a:{side}"))
+        if existing is not None:
+            tcPr.remove(existing)
+        ln = etree.SubElement(tcPr, qn(f"a:{side}"))
+        if spec is None:
+            etree.SubElement(ln, qn("a:noFill"))
+        else:
+            color_hex, width_pt = spec
+            ln.set("w", str(int(width_pt * 12700)))
+            ln.set("cap", "flat")
+            ln.set("cmpd", "sng")
+            ln.set("algn", "ctr")
+            sf = etree.SubElement(ln, qn("a:solidFill"))
+            clr = etree.SubElement(sf, qn("a:srgbClr"))
+            clr.set("val", color_hex)
+
+
+def add_three_line_table(slide, x, y, w, rows_data, col_widths, row_heights, pal: dict,
+                         header_pt=19, body_pt=19, name="ThreeLineTable"):
+    """Japanese academic three-line table (三線表: zero vertical gridlines, pale tinted header)."""
+    nr, nc = len(rows_data), len(rows_data[0])
+    total_h = sum(row_heights)
+    shp = slide.shapes.add_table(nr, nc, Cm(x), Cm(y), Cm(w), Cm(total_h))
+    shp.name = name
+    tbl = shp.table
+    tblPr = tbl._tbl.tblPr
+    st = tblPr.find(qn("a:tableStyleId"))
+    if st is not None:
+        tblPr.remove(st)
+    tblPr.set("firstRow", "0")
+    tblPr.set("bandRow", "0")
+    for ci, cw in enumerate(col_widths):
+        tbl.columns[ci].width = Cm(cw)
+    for ri, rh in enumerate(row_heights):
+        tbl.rows[ri].height = Cm(rh)
+    for r in range(nr):
+        for c in range(nc):
+            cell = tbl.cell(r, c)
+            cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+            cell.margin_left = cell.margin_right = Cm(0.4)
+            cell.margin_top = cell.margin_bottom = Cm(0.25)
+            cell.fill.solid()
+            if r == 0:
+                cell.fill.fore_color.rgb = rgb(pal["tint"])
+                set_cell_borders(cell, top=(pal["main"], 1.5), bottom=(pal["main"], 1.0))
+            elif r < nr - 1:
+                cell.fill.fore_color.rgb = rgb(pal["bg"])
+                set_cell_borders(cell, bottom=(pal["rule"], 0.75))
+            else:
+                cell.fill.fore_color.rgb = rgb(pal["bg"])
+                set_cell_borders(cell, bottom=(pal["main"], 1.5))
+            tf = cell.text_frame
+            tf.word_wrap = True
+            lines = str(rows_data[r][c]).split("\n")
+            for li, ltxt in enumerate(lines):
+                p = tf.paragraphs[0] if li == 0 else tf.add_paragraph()
+                p.alignment = PP_ALIGN.LEFT
+                p.line_spacing = 1.25
+                p.space_after = Pt(5 if li < len(lines) - 1 else 0)
+                run = p.add_run()
+                run.text = ltxt
+                if r == 0:
+                    apply_font(run, header_pt, bold=True, color=pal["main"])
+                elif c == 0 and li == 0:
+                    apply_font(run, body_pt + 1, bold=True, color=pal["ink"])
+                elif c == 0 and li > 0:
+                    apply_font(run, max(15, body_pt - 3), bold=False, color=pal["sub"])
+                else:
+                    apply_font(run, body_pt, bold=False, color=pal["ink"])
+    return shp
+
+
+def picture_fit(slide, path: str, x, y, w, h, mode: str = "contain", name=None):
+    """Insert an image with strict aspect-ratio preservation (never stretched)."""
+    im = Image.open(path)
+    iw, ih = im.size
+    box_ratio = w / h
+    img_ratio = iw / ih
+    if mode == "contain":
+        if img_ratio > box_ratio:
+            nw, nh = w, w / img_ratio
+        else:
+            nw, nh = h * img_ratio, h
+        pic = slide.shapes.add_picture(path, Cm(x + (w - nw) / 2), Cm(y + (h - nh) / 2), Cm(nw), Cm(nh))
+    else:
+        pic = slide.shapes.add_picture(path, Cm(x), Cm(y), Cm(w), Cm(h))
+        if img_ratio > box_ratio:
+            crop = (1 - box_ratio / img_ratio) / 2
+            pic.crop_left = pic.crop_right = crop
+        else:
+            crop = (1 - img_ratio / box_ratio) / 2
+            pic.crop_top = pic.crop_bottom = crop
+    if name:
+        pic.name = name
+    return pic
+
+
+def add_notes(slide, text: str, font_name: str = FONT_JA):
+    tf = slide.notes_slide.notes_text_frame
+    _lock_package_themes(slide.part.package, font_name=font_name)
+    tf.clear()
+    lines = text.strip().split("\n")
+    for idx, line in enumerate(lines):
+        p = tf.paragraphs[0] if idx == 0 else tf.add_paragraph()
+        r = p.add_run()
+        r.text = line
+        apply_font(r, 12, bold=False, color="262A2E", font_name=font_name)
+
+
+def add_click_animation(slide, shape, effect: str = "fade", is_graphic: bool = False):
+    """
+    Attach a valid PowerPoint OOXML click-triggered entrance animation ('fade' or 'appear')
+    to one shape on a slide (supports textboxes, shapes, pictures, and native Excel charts).
+    """
+    spid = str(shape.shape_id)
+    P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
+    A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
+    R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+
+    preset_id = "10" if effect == "fade" else "1"
+    anim_effect_xml = (
+        f'<p:animEffect transition="in" filter="fade">'
+        f'  <p:cBhvr><p:cTn id="7" dur="500"/><p:tgtEl><p:spTgt spid="{spid}"/></p:tgtEl></p:cBhvr>'
+        f'</p:animEffect>'
+        if effect == "fade" else ""
+    )
+    bld_xml = (
+        f'<p:bldGraphic spid="{spid}" grpId="0"><p:bldAsOne/></p:bldGraphic>'
+        if is_graphic else
+        f'<p:bldP spid="{spid}" grpId="0" build="allAtOnce"/>'
+    )
+    timing_xml = f'''
+    <p:timing xmlns:p="{P_NS}" xmlns:a="{A_NS}" xmlns:r="{R_NS}">
+      <p:tnLst>
+        <p:par>
+          <p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot">
+            <p:childTnLst>
+              <p:seq concurrent="1" nextAc="seek">
+                <p:cTn id="2" dur="indefinite" nodeType="mainSeq">
+                  <p:childTnLst>
+                    <p:par>
+                      <p:cTn id="3" fill="hold">
+                        <p:stCondLst><p:cond delay="indefinite"/></p:stCondLst>
+                        <p:childTnLst>
+                          <p:par>
+                            <p:cTn id="4" fill="hold">
+                              <p:stCondLst><p:cond delay="0"/></p:stCondLst>
+                              <p:childTnLst>
+                                <p:par>
+                                  <p:cTn id="5" presetID="{preset_id}" presetClass="entr" presetSubtype="0" fill="hold" grpId="0" nodeType="clickEffect">
+                                    <p:stCondLst><p:cond delay="0"/></p:stCondLst>
+                                    <p:childTnLst>
+                                      <p:set>
+                                        <p:cBhvr>
+                                          <p:cTn id="6" dur="1" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn>
+                                          <p:tgtEl><p:spTgt spid="{spid}"/></p:tgtEl>
+                                          <p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst>
+                                        </p:cBhvr>
+                                        <p:to><p:strVal val="visible"/></p:to>
+                                      </p:set>
+                                      {anim_effect_xml}
+                                    </p:childTnLst>
+                                  </p:cTn>
+                                </p:par>
+                              </p:childTnLst>
+                            </p:cTn>
+                          </p:par>
+                        </p:childTnLst>
+                      </p:cTn>
+                    </p:par>
+                  </p:childTnLst>
+                </p:cTn>
+                <p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst>
+                <p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst>
+              </p:seq>
+            </p:childTnLst>
+          </p:cTn>
+        </p:par>
+      </p:tnLst>
+      <p:bldLst>{bld_xml}</p:bldLst>
+    </p:timing>
+    '''
+    sld_el = slide._element
+    old = sld_el.find(f"{{{P_NS}}}timing")
+    if old is not None:
+        sld_el.remove(old)
+    sld_el.append(etree.fromstring(timing_xml))
+
+
+def est_lines(text: str, width_cm: float, size_pt: float) -> int:
+    em = sum(0.58 if ord(ch) < 128 else 1.04 for ch in text)
+    per_line = max(1.0, (width_cm - 0.15) / (size_pt * 0.0353 * 1.05))
+    return max(1, math.ceil(em / per_line))
+
+
+def est_h(lines: list, width_cm: float, size_pt: float, line_spacing: float = 1.2, space_after_pt: float = 6) -> float:
+    n = sum(est_lines(t, width_cm, size_pt) for t in lines)
+    return n * size_pt * 0.0353 * 1.25 * line_spacing + max(0, len(lines) - 1) * space_after_pt * 0.0353 + 0.2

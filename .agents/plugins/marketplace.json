@@ -1,0 +1,20 @@
+{
+  "name": "jp-academic-ppt-marketplace",
+  "interface": {
+    "displayName": "JP Academic PPT"
+  },
+  "plugins": [
+    {
+      "name": "jp-academic-ppt",
+      "source": {
+        "source": "local",
+        "path": "./plugins/jp-academic-ppt"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

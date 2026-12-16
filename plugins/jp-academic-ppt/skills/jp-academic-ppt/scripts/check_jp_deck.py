@@ -1,0 +1,209 @@
+# -*- coding: utf-8 -*-
+"""
+check_jp_deck.py — Automated QA scanner for Japanese academic PPTX decks.
+
+Checks:
+1. Out-of-bounds shapes
+2. Banned AI-slop shapes (ROUNDED_RECTANGLE)
+3. Font uniformity, XML East-Asian font locking (theme + slides + charts), lang='ja-JP', minimum font size
+4. Raw \\n inside <a:t> (must use <a:br/> so PowerPoint never injects space_after mid-paragraph)
+5. Chart data-label collision check (clustered column bar width & overlap vs formatted label width)
+6. Banned placeholders / typos / AI-slop clichés / 「ご清聴ありがとう」 slide
+7. Vertical balance (top-gap vs bottom-gap inside content stage -> catches '上重下空')
+8. Healthy whitespace ratio (>=35% clean open space on non-full-diagram slides)
+
+Usage:
+  uv run --offline --with python-pptx --with pillow python3 check_jp_deck.py <deck.pptx> [preview_dir]
+"""
+import sys, os, re, glob, zipfile
+import xml.etree.ElementTree as ET
+from pptx import Presentation
+from pptx.enum.shapes import MSO_SHAPE_TYPE, MSO_SHAPE
+from pptx.oxml.ns import qn
+
+CM = 360000
+BANNED_TEXT = [
+    (r'TODO|XXX|待補|要補足|待放|待核实|〔待', '未清理占位符'),
+    (r'hhttps://', 'URL 拼写错误'),
+    (r'グルーバル', '片假名错字（应为グローバル）'),
+    (r'赋能|闭环|抓手|全方位|多维度|深度融合', '中文 AI 套话'),
+    (r'ご清聴ありがとう', '页面不应放「ご清聴ありがとうございました」'),
+]
+
+
+def walk(shapes):
+    for s in shapes:
+        if s.shape_type == MSO_SHAPE_TYPE.GROUP:
+            yield from walk(s.shapes)
+        else:
+            yield s
+
+
+def vertical_balance(png_path):
+    """Measure top-margin vs bottom-margin inside effective content stage (14.5%..90% height)."""
+    from PIL import Image
+    im = Image.open(png_path).convert('L')
+    W, H = im.size
+    y0, y1 = int(H * 0.145), int(H * 0.90)
+    crop = im.crop((int(W * 0.04), y0, int(W * 0.96), y1))
+    cw, ch = crop.size
+    px = crop.load()
+    non_white_rows = [y for y in range(ch) if any(px[x, y] < 240 for x in range(0, cw, 3))]
+    if not non_white_rows:
+        return 0.0, 0.0, 1.0
+    top_gap = non_white_rows[0] / ch
+    bot_gap = (ch - 1 - non_white_rows[-1]) / ch
+    light = sum(1 for y in range(0, ch, 2) for x in range(0, cw, 2) if px[x, y] >= 242)
+    ws = light / (((ch + 1) // 2) * ((cw + 1) // 2))
+    return top_gap, bot_gap, ws
+
+
+def main():
+    pptx_path = sys.argv[1]
+    png_dir = sys.argv[2] if len(sys.argv) > 2 else None
+    prs = Presentation(pptx_path)
+    W, H = prs.slide_width, prs.slide_height
+    pngs = sorted(glob.glob(os.path.join(png_dir, '*.png'))) if png_dir else []
+
+    print(f"# 日式 PPT 自动质检报告：{os.path.basename(pptx_path)}")
+    print(f"总页数：{len(prs.slides)}  尺寸：{W/CM:.2f} × {H/CM:.2f} cm\n")
+    total_issues = 0
+
+    # --- Global OOXML Theme & Chart Font Lock Audit ---
+    ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main",
+          "c": "http://schemas.openxmlformats.org/drawingml/2006/chart"}
+    with zipfile.ZipFile(pptx_path) as z:
+        for tname in sorted(z.namelist()):
+            if tname.startswith("ppt/theme/theme") and tname.endswith(".xml"):
+                troot = ET.fromstring(z.read(tname))
+                bad_theme = []
+                for tag in ("a:majorFont", "a:minorFont"):
+                    node = troot.find(f".//{tag}", ns)
+                    if node is None:
+                        continue
+                    ea = node.find("a:ea", ns)
+                    if ea is None or not ea.get("typeface"):
+                        bad_theme.append(f"{tag}/a:ea为空")
+                    for fe in node.findall("a:font", ns):
+                        if fe.get("script") in ("Jpan", "Hans") and fe.get("typeface") in ("宋体", "ＭＳ Ｐゴシック", "SimSun"):
+                            bad_theme.append(f"{tag}({fe.get('script')}={fe.get('typeface')})")
+                if bad_theme:
+                    print(f"[GLOBAL] 主题字体未锁定({tname})：{', '.join(bad_theme)}")
+                    total_issues += 1
+
+    for idx, slide in enumerate(prs.slides, 1):
+        issues = []
+        fonts = set()
+        chars = 0
+        min_pt = 999
+        raw_nl_count = 0
+        missing_ea_runs = 0
+        for s in walk(slide.shapes):
+            if s.shape_type == MSO_SHAPE_TYPE.AUTO_SHAPE:
+                try:
+                    if s.auto_shape_type == MSO_SHAPE.ROUNDED_RECTANGLE:
+                        issues.append(f"违禁圆角卡片：{s.name}")
+                except Exception:
+                    pass
+            if s.left is not None and s.width is not None:
+                if s.left < -CM*0.05 or s.top < -CM*0.05 or s.left + s.width > W + CM*0.05 or s.top + s.height > H + CM*0.05:
+                    issues.append(f"元素越界：{s.name}")
+
+            # Chart-specific OOXML font & data-label collision audit
+            if getattr(s, "has_chart", False) and s.has_chart:
+                cs = s.chart._chartSpace
+                bad_chart_ea = [
+                    d for d in cs.findall(f".//{qn('a:defRPr')}")
+                    if d.find(qn("a:ea")) is None or not d.find(qn("a:ea")).get("typeface")
+                ]
+                if bad_chart_ea:
+                    issues.append(f"图表缺少东亚字体a:ea({s.name}：{len(bad_chart_ea)}处，PowerPoint会回退宋体)")
+                bc = cs.find(f".//{qn('c:barChart')}")
+                if bc is not None:
+                    plot = s.chart.plots[0]
+                    n_ser = max(1, len(list(plot.series)))
+                    n_cat = max(1, len(list(plot.categories)))
+                    gw_el = bc.find(qn("c:gapWidth"))
+                    ov_el = bc.find(qn("c:overlap"))
+                    gw = int(gw_el.get("val")) if (gw_el is not None and gw_el.get("val")) else 150
+                    ov = int(ov_el.get("val")) if (ov_el is not None and ov_el.get("val")) else 0
+                    dl_dr = cs.find(f".//{qn('c:dLbls')}//{qn('a:defRPr')}")
+                    dl_pt = float(dl_dr.get("sz")) / 100.0 if (dl_dr is not None and dl_dr.get("sz")) else 12.0
+                    nf_el = cs.find(f".//{qn('c:dLbls')}/{qn('c:numFmt')}")
+                    nf = nf_el.get("formatCode") if (nf_el is not None and nf_el.get("formatCode")) else "0"
+                    suf = nf.split('"')[1] if '"' in nf and len(nf.split('"')) >= 2 else ""
+                    dec = 1 if "0.0" in nf else 0
+                    chart_w_cm = s.width / CM
+                    plot_w_cm = chart_w_cm * 0.86
+                    slot_w = plot_w_cm / n_cat
+                    ov_gap = max(0.0, -ov / 100.0)
+                    bar_w = slot_w / (n_ser + max(0, n_ser - 1) * ov_gap + gw / 100.0)
+                    center_d = bar_w * (1.0 + ov_gap)
+                    vals = [f"{float(v):.{dec}f}{suf}" for ser in plot.series for v in ser.values if v is not None]
+                    longest = max(vals, key=len) if vals else ""
+                    em = sum(
+                        0.32 if ch in ".,:" else (0.95 if ch == "%" else (0.64 if ord(ch) < 128 else 1.04))
+                        for ch in longest
+                    ) * 1.04
+                    est_lw = em * dl_pt * 0.0352778 * 1.08
+                    if n_ser >= 2 and (est_lw > bar_w * 1.02 or est_lw + 0.15 > center_d):
+                        issues.append(f"图表数据标签过宽易重叠({s.name}：'{longest}'≈{est_lw:.2f}cm vs 柱宽{bar_w:.2f}cm/中心距{center_d:.2f}cm)")
+
+            tfs = []
+            if s.has_text_frame:
+                tfs.append((s.text_frame, s.name))
+            if getattr(s, 'has_table', False) and s.has_table:
+                for row in s.table.rows:
+                    for cell in row.cells:
+                        tfs.append((cell.text_frame, s.name))
+            for tf, sname in tfs:
+                full = '\n'.join(p.text.replace('\x0b', '\n') for p in tf.paragraphs)
+                if not full.strip():
+                    continue
+                chars += len(full.replace('\n', '').strip())
+                for p in tf.paragraphs:
+                    for t_el in p._p.findall(f".//{qn('a:t')}"):
+                        if t_el.text and "\n" in t_el.text:
+                            raw_nl_count += 1
+                    for r in p.runs:
+                        if r.text.strip():
+                            rPr = r._r.find(qn("a:rPr"))
+                            if rPr is None or rPr.find(qn("a:ea")) is None or not rPr.find(qn("a:ea")).get("typeface"):
+                                missing_ea_runs += 1
+                            if r.font.name:
+                                fonts.add(r.font.name)
+                            if r.font.size:
+                                pt = r.font.size.pt
+                                min_pt = min(min_pt, pt)
+                                if pt < 13:
+                                    issues.append(f"字号过小({pt}pt)：{sname}")
+                for pat, msg in BANNED_TEXT:
+                    if re.search(pat, full):
+                        issues.append(f"{msg}（{sname}）")
+        if raw_nl_count:
+            issues.append(f"存在原始\\n换行({raw_nl_count}处，PowerPoint会误加段后距，必须改用<a:br/>)")
+        if missing_ea_runs:
+            issues.append(f"文本缺少东亚字体a:ea({missing_ea_runs}处)")
+
+        notes_len = len(slide.notes_slide.notes_text_frame.text.strip()) if slide.has_notes_slide else 0
+        if notes_len == 0:
+            issues.append("缺少演讲者备注(ノート)")
+
+        ws_str = ""
+        if pngs and idx <= len(pngs):
+            tg, bg, ws = vertical_balance(pngs[idx - 1])
+            ws_str = f"  上空:{tg*100:2.0f}% 下空:{bg*100:2.0f}% 留白:{ws*100:.0f}%"
+            if idx > 1 and bg > 0.28 and bg > tg * 2.0 + 0.08:
+                issues.append(f"上重下空（上{tg*100:.0f}% vs 下{bg*100:.0f}%，应垂直居中或放大字号）")
+            if ws < 0.35:
+                issues.append(f"版面偏挤（留白率仅 {ws*100:.0f}%）")
+
+        total_issues += len(issues)
+        status = "OK" if not issues else " | ".join(issues)
+        print(f"P{idx:02d} | 字数:{chars:3d} | 最小字:{min_pt:4.0f}pt | 备注:{notes_len:3d}字{ws_str} | 字体:{','.join(sorted(fonts))} | {status}")
+
+    print(f"\n总提示数：{total_issues}")
+
+
+if __name__ == "__main__":
+    main()

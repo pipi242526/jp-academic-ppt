@@ -1,0 +1,33 @@
+{
+  "name": "jp-academic-ppt",
+  "version": "1.1.0",
+  "description": "日本大学发表・ゼミ汇报・研究发表专用「去 AI 味、基础扎实、有松弛感」PPT 制作与质检插件。",
+  "author": {
+    "name": "pipi242526",
+    "url": "https://github.com/pipi242526"
+  },
+  "homepage": "https://github.com/pipi242526/jp-academic-ppt",
+  "repository": "https://github.com/pipi242526/jp-academic-ppt",
+  "license": "MIT",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "JP Academic PPT",
+    "shortDescription": "日本高校发表专用去 AI 味极简 PPT 生成与自动视觉质检插件",
+    "longDescription": "面向日本大学发表、ゼミ汇报与研究发表的原生 PowerPoint (.pptx) 生成与质检工作流：包含开工省 Token 定调、10 套低饱和日式学术配色样张可视化盲选、python-pptx 原生库（全链路东亚字体锁定防宋体回退、软换行防误加段距、防重叠柱图）、真实字体渲染与反上重下空自动质检。",
+    "developerName": "pipi242526",
+    "category": "Productivity",
+    "capabilities": [
+      "Read",
+      "Write"
+    ],
+    "websiteURL": "https://github.com/pipi242526/jp-academic-ppt",
+    "defaultPrompt": [
+      "帮我做一份日式大学发表 PPT",
+      "先生成 10 套日式学术配色样张给我选",
+      "质检这份日式发表 PPT 的字体与排版"
+    ],
+    "brandColor": "#25426B",
+    "composerIcon": "./assets/logo.png",
+    "logo": "./assets/logo.png"
+  }
+}
