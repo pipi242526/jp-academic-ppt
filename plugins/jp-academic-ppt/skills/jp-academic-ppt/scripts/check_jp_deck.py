@@ -226,12 +226,17 @@ def main():
                             rPr = r._r.find(qn("a:rPr"))
                             if rPr is None or rPr.find(qn("a:ea")) is None or not rPr.find(qn("a:ea")).get("typeface"):
                                 missing_ea_runs += 1
+                            if rPr is not None and rPr.find(qn("a:hlinkClick")) is not None:
+                                issues.append(f"存在超链接(PowerPoint会变蓝字下划线，建议改用纯文本)：{sname}")
                             if r.font.name:
                                 fonts.add(r.font.name)
                             if r.font.size:
                                 pt = r.font.size.pt
-                                min_pt = min(min_pt, pt)
-                                if pt < 13:
+                                is_photo_credit = ("PhotoCredit" in sname or "ImgCredit" in sname)
+                                if not is_photo_credit:
+                                    min_pt = min(min_pt, pt)
+                                min_allowed = 10.0 if is_photo_credit else 13.0
+                                if pt < min_allowed:
                                     issues.append(f"字号过小({pt}pt)：{sname}")
                 for pat, msg in BANNED_TEXT:
                     if re.search(pat, full):
