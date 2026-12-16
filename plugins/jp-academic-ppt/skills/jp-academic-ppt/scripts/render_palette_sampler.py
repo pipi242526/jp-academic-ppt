@@ -1,15 +1,17 @@
-# -*- coding: utf-8 -*-
-"""
-render_palette_sampler.py — Generate a 10-palette visual sampler sheet (2 cols x 5 rows)
-so the user can choose a comfortable Japanese academic color scheme at a glance before building the deck.
+"""Render a full catalog, shortlist or custom palette with a single content example."""
 
-Usage:
-  uv run --offline --with pillow python3 render_palette_sampler.py \
-    --title "2. 研究の概要と特徴" \
-    --out "./配色方案样张_10选1.png"
-"""
-import argparse, os, sys
-from PIL import Image, ImageDraw, ImageFont
+import argparse
+from collections import Counter
+import json
+import os
+from pathlib import Path
+import re
+from xml.etree import ElementTree as ET
+from zipfile import ZipFile, BadZipFile
+
+from PIL import Image, ImageDraw, ImageFont, ImageOps
+
+CATALOG = json.loads(Path(__file__).with_name("palettes.json").read_text(encoding="utf-8"))
 
 
 def _pick_font(candidates):
@@ -19,32 +21,44 @@ def _pick_font(candidates):
     return None
 
 
-FONT_REG = _pick_font([
-    "/Applications/Microsoft PowerPoint.app/Contents/Resources/DFonts/meiryo.ttc",
-    "C:/Windows/Fonts/meiryo.ttc",
-    "C:/Windows/Fonts/YuGothR.ttc",
-    "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc",
-    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-    "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
-    "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
-    "/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf",
-])
-FONT_BLD = _pick_font([
-    "/Applications/Microsoft PowerPoint.app/Contents/Resources/DFonts/meiryob.ttc",
-    "C:/Windows/Fonts/meiryob.ttc",
-    "C:/Windows/Fonts/YuGothB.ttc",
-    "/System/Library/Fonts/ヒラギノ角ゴシック W6.ttc",
-    "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
-    "/usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc",
-    "/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc",
-]) or FONT_REG
-FONT_ZH = _pick_font([
-    "/System/Library/Fonts/Hiragino Sans GB.ttc",
-    "C:/Windows/Fonts/msyh.ttc",
-    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-    "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
-    "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
-]) or FONT_REG
+FONT_REG = _pick_font(
+    [
+        "/Applications/Microsoft PowerPoint.app/Contents/Resources/DFonts/meiryo.ttc",
+        "C:/Windows/Fonts/meiryo.ttc",
+        "C:/Windows/Fonts/YuGothR.ttc",
+        "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf",
+    ]
+)
+FONT_BLD = (
+    _pick_font(
+        [
+            "/Applications/Microsoft PowerPoint.app/Contents/Resources/DFonts/meiryob.ttc",
+            "C:/Windows/Fonts/meiryob.ttc",
+            "C:/Windows/Fonts/YuGothB.ttc",
+            "/System/Library/Fonts/ヒラギノ角ゴシック W6.ttc",
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+            "/usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc",
+            "/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc",
+        ]
+    )
+    or FONT_REG
+)
+FONT_ZH = (
+    _pick_font(
+        [
+            "/System/Library/Fonts/Hiragino Sans GB.ttc",
+            "C:/Windows/Fonts/msyh.ttc",
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+        ]
+    )
+    or FONT_REG
+)
 
 
 def _load_font(path, size, index=0):
@@ -58,127 +72,192 @@ def _load_font(path, size, index=0):
         except Exception:
             return ImageFont.load_default()
 
-PALETTES = [
-    ("01  石板蓝（Slate Navy）",     "王道学术 / 城市・政策・理工通用", "#2B4C7E", "#F3F6FA", "#C86D2D", "#2B333E", "#5A6572", "#DCE4EC"),
-    ("02  浅葱青（Asagi Teal）",     "清爽通透 / 地理・环境・数据",     "#26687A", "#F1F7F8", "#C96A4B", "#263338", "#58686E", "#D9E7EA"),
-    ("03  苔青绿（Soft Sage）",      "温和护眼 / 自然・生态・观光",     "#3B6E5C", "#F2F7F5", "#C97B36", "#2A3330", "#5A6662", "#DAE6E1"),
-    ("04  温润栗棕（Warm Umber）",   "沉稳人文 / 历史・文化・建筑",     "#6B4E3D", "#F8F5F2", "#3D6B7E", "#332E2B", "#6B615B", "#E8E0DA"),
-    ("05  淡墨紫（Muted Indigo）",   "雅致知性 / 文学・社会・教育",     "#524B75", "#F5F4F9", "#C27840", "#2E2C38", "#625F70", "#E2E0EC"),
-    ("06  胭脂红（Muted Burgundy）", "传统学院 / 毕业论文・学会风",     "#7D3542", "#FAF3F4", "#3B6778", "#332A2C", "#6B5D60", "#EBDDE0"),
-    ("07  银灰极简（Graphite）",     "极致克制 / 零美化纯骨架",         "#3D454D", "#F4F5F6", "#B84A39", "#262A2E", "#60676E", "#DFE3E6"),
-    ("08  暖沙橄榄（Olive Sand）",   "日式清新 / 地方创生・地域",       "#5A6E45", "#F5F7F2", "#B86B43", "#2E332A", "#60695A", "#E1E7DA"),
-    ("09  雾霾蓝灰（Dusty Blue）",   "现代松弛 / ゼミ讨论・调研",       "#4A6580", "#F3F6F9", "#C77A4A", "#2C343D", "#5E6975", "#DEE5EC"),
-    ("10  陶土暖橙（Terracotta）",   "亲和活力 / 地域振兴・企划",       "#A65437", "#FAF4F1", "#355C73", "#362C29", "#6E5E59", "#EDE1DC"),
-]
+
+def rgb(h):
+    if not re.fullmatch(r"#?[0-9a-fA-F]{6}", h):
+        raise ValueError(f"Expected six hex digits, got {h!r}")
+    return bytes.fromhex(h.lstrip("#"))
 
 
-def h2r(h: str):
-    h = h.lstrip("#")
-    return tuple(int(h[i:i+2], 16) for i in (0, 2, 4))
+def image_colors(path):
+    with Image.open(path) as im:
+        sample = ImageOps.exif_transpose(im).convert("RGB")
+        sample.thumbnail((240, 240))
+        colors = sample.quantize(colors=16).convert("RGB").getcolors()
+        return [bytes(c).hex() for _, c in sorted(colors, reverse=True)]
 
 
-def draw_sample_slide(pal, slide_title, big_num, unit, item1, item2):
-    _, _, main_h, tint_h, acc_h, ink_h, sub_h, rule_h = pal
-    W, H = 960, 540
-    img = Image.new("RGB", (W, H), (255, 255, 255))
-    d = ImageDraw.Draw(img)
+def pptx_colors(path):
+    ns = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+    with ZipFile(path) as z:
+        scheme = ET.fromstring(z.read("ppt/theme/theme1.xml")).find(f".//{ns}clrScheme")
+        theme = (
+            {e.tag.split("}")[-1]: e[0].get("val") for e in scheme if len(e)}
+            if scheme is not None
+            else {}
+        )
+        colors = Counter()
+        for name in z.namelist():
+            if re.fullmatch(r"ppt/(slides/slide|charts/chart)\d+\.xml", name):
+                root = ET.fromstring(z.read(name))
+                for fill in root.iter(ns + "solidFill"):
+                    if len(fill):
+                        col = fill[0].get("val")
+                        colors[theme.get(col, col)] += 1
+    return [c for c in list(colors) + list(theme.values()) if c and re.fullmatch("[0-9a-fA-F]{6}", c)]
 
-    main, tint, acc = h2r(main_h), h2r(tint_h), h2r(acc_h)
-    ink, sub, rule  = h2r(ink_h), h2r(sub_h), h2r(rule_h)
 
-    f_title = _load_font(FONT_BLD, 27)
-    f_h2    = _load_font(FONT_BLD, 21)
-    f_body  = _load_font(FONT_REG, 18)
-    f_small = _load_font(FONT_REG, 14)
-    f_num   = _load_font(FONT_BLD, 54)
-    f_unit  = _load_font(FONT_BLD, 22)
-    f_cap   = _load_font(FONT_BLD, 14)
+def custom_palette(args):
+    if args.main:
+        primary = rgb(args.main)
+    else:
+        colors = image_colors(args.from_image) if args.from_image else pptx_colors(args.from_pptx)
+        mid = [rgb(c) for c in colors if 35 <= sum(rgb(c)) / 3 <= 225]
+        if not mid:
+            raise ValueError("No usable foreground color. Supply --main instead.")
+        primary = next((c for c in mid if max(c) - min(c) >= 27), mid[0])
 
-    mx = 62
-    d.text((mx, 34), slide_title, font=f_title, fill=ink)
-    d.line([(mx, 80), (W - mx, 80)], fill=rule, width=2)
+    def readable(c):
+        light = sum(a * b for a, b in zip(c, (0.213, 0.715, 0.072)))
+        return bytes(round(v * min(1, 135 / max(light, 1))) for v in c).hex().upper()
 
-    # Left: Soft tint focus block + core figure
-    d.rectangle([mx, 118, 428, 418], fill=tint)
-    d.text((mx + 26, 148), "主要指標（サンプル）", font=f_small, fill=sub)
-    d.text((mx + 26, 184), big_num, font=f_num, fill=acc)
-    nw = f_num.getlength(big_num)
-    d.text((mx + 34 + nw, 218), unit, font=f_unit, fill=ink)
-    d.text((mx + 26, 286), "・基本構成の要点（体言止め）", font=f_body, fill=ink)
-    d.text((mx + 26, 322), "・落ち着いた余白と高視認性", font=f_body, fill=ink)
+    main = readable(primary)
 
-    # Right: Equal parallel items (same primary color!) + harmonious 4-step chart preview
-    rx = 476
-    d.text((rx, 122), "01", font=f_h2, fill=main)
-    d.text((rx + 42, 122), item1, font=f_h2, fill=ink)
-    d.text((rx + 42, 156), "並列項目は同色で統一", font=f_body, fill=sub)
+    def tint(alpha):
+        return bytes(round(v * alpha + 255 * (1 - alpha)) for v in rgb(main)).hex().upper()
 
-    d.text((rx, 208), "02", font=f_h2, fill=main)
-    d.text((rx + 42, 208), item2, font=f_h2, fill=ink)
-    d.text((rx + 42, 242), "強調色は要点・数値のみに使用", font=f_body, fill=sub)
+    accent = args.accent or ("A45530" if primary[0] < primary[2] else "285A61")
+    return dict(
+        name="自选配色",
+        tag="取色预览",
+        main=main,
+        tint=tint(0.07),
+        accent=readable(rgb(accent)),
+        ink="282D30",
+        sub="535D60",
+        rule=tint(0.22),
+        bg="FFFFFF",
+    )
 
-    by = 414
-    bw_total = W - mx - rx
-    sw = bw_total / 4
-    for i, (sh, alpha) in enumerate([(92, 1.00), (68, 0.72), (44, 0.44), (24, 0.20)]):
-        col = tuple(int(main[c] * alpha + 255 * (1 - alpha)) for c in range(3))
-        x0 = rx + i * sw
-        d.rectangle([x0, by - sh, x0 + sw - 3, by], fill=col)
-    d.line([(rx + bw_total * 0.72, by - 76), (rx + bw_total * 0.77, by + 6)], fill=acc, width=3)
-    d.text((rx, 426), "図1  図表色階と強調色イメージ", font=f_cap, fill=sub)
 
-    # Bottom footer aligned on single baseline: Left = citation + swatches, Right = plain page num
-    sw_x = mx
-    for hex_c in (main_h, tint_h, acc_h, ink_h):
-        d.rectangle([sw_x, 480, sw_x + 24, 498], fill=h2r(hex_c), outline=(210, 214, 218), width=1)
-        sw_x += 31
-    d.text((sw_x + 8, 481), f"出典：サンプル資料（メイン {main_h} / 強調 {acc_h}）", font=f_small, fill=sub)
-    d.text((W - mx - 20, 481), "4", font=f_small, fill=sub)
-    return img
+def line(draw, x, y, width, text, size, color, bold=False, center=False):
+    """Keep previews single-line. Ask for shorter input instead of silently clipping."""
+    for pt in range(size, max(14, size // 2) - 1, -1):
+        font = _load_font(FONT_BLD if bold else FONT_REG, pt)
+        length = draw.textlength(text, font=font)
+        if length <= width:
+            draw.text((x + (width - length) / 2 if center else x, y), text, font=font, fill="#" + color)
+            return
+    raise ValueError(f"Shorten this sampler text: {text}")
+
+
+def card(p, args):
+    im = Image.new("RGB", (960, 540), "#" + p["bg"])
+    draw = ImageDraw.Draw(im)
+    line(draw, 58, 30, 844, args.title, 30, p["ink"], True)
+    draw.line((58, 86, 902, 86), fill="#" + p["rule"], width=2)
+    draw.rectangle((58, 123, 421, 419), fill="#" + p["tint"])
+    headline = args.big_num or args.focus or "研究の視点"
+    if args.photo:
+        with Image.open(args.photo) as source:
+            im.paste(
+                ImageOps.fit(ImageOps.exif_transpose(source).convert("RGB"), (364, 210)), (58, 123)
+            )
+        line(draw, 72, 352, 336, headline + (args.unit or ""), 29, p["main"], True, True)
+    else:
+        line(draw, 72, 211 if args.unit else 233, 336, headline, 54, p["main"], True, True)
+        if args.unit:
+            line(draw, 72, 302, 336, args.unit, 23, p["ink"], False, True)
+    for i, (title, detail) in enumerate(((args.item1, args.detail1), (args.item2, args.detail2))):
+        y = 148 + i * 146
+        line(draw, 470, y, 53, f"0{i + 1}", 24, p["main"], True)
+        line(draw, 529, y, 373, title, 24, p["ink"], True)
+        line(draw, 529, y + 53, 373, detail, 20, p["sub"])
+    for i, k in enumerate(("main", "tint", "accent", "ink")):
+        x = 58 + 49 * i
+        draw.rectangle((x, 465, x + 43, 492), fill="#" + p[k], outline="#" + p["rule"])
+    line(
+        draw,
+        274,
+        465,
+        620,
+        f"配色見本     主色  #{p['main']}      強調色  #{p['accent']}",
+        16,
+        p["sub"],
+    )
+    return im
+
+
+def render(items, args, out, title):
+    cols = 1 if len(items) == 1 else 2 if len(items) <= 4 else 3
+    rows = (len(items) + cols - 1) // cols
+    sheet = Image.new("RGB", (cols * 988 + 28, rows * 618 + 102), "#EFF1F0")
+    draw = ImageDraw.Draw(sheet)
+    font = _load_font(FONT_ZH, 26)
+    draw.text((28, 24), title, fill="#252C31", font=_load_font(FONT_ZH, 33))
+    for i, (code, p) in enumerate(items):
+        row, col = divmod(i, cols)
+        x, y = 28 + 988 * col, 90 + 618 * row
+        draw.text((x, y), code + "    " + p["name"], font=font, fill="#252C31")
+        draw.text((x + 480, y + 3), p["tag"], font=_load_font(FONT_ZH, 20), fill="#515E66")
+        sheet.paste(card(p, args), (x, y + 47))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(out)
+    print(f"{len(items)} palettes: {out} ({sheet.width}x{sheet.height})")
+
+
+def selection(text):
+    codes = [c.strip().zfill(2) for c in text.replace("，", ",").split(",")]
+    if len(set(codes)) != len(codes) or any(c not in CATALOG for c in codes):
+        raise ValueError("Choose distinct IDs from 01 to 18")
+    return [(c, CATALOG[c]) for c in codes]
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Render 10 Japanese academic PPT color palettes.")
-    ap.add_argument("--title", default="2. 研究対象の概要と特徴", help="Sample Japanese slide title")
-    ap.add_argument("--big-num", default="109", help="Sample big number")
-    ap.add_argument("--unit", default="万人超", help="Sample small unit")
-    ap.add_argument("--item1", default="歴史・背景の整理", help="Sample bullet 1")
-    ap.add_argument("--item2", default="空間構造と課題の分析", help="Sample bullet 2")
-    ap.add_argument("--out", required=True, help="Output PNG path")
-    args = ap.parse_args()
-
-    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-    cols, rows = 2, 5
-    tw, th, pad, hdr_h, top_banner = 960, 540, 34, 46, 110
-    sheet_w = cols * tw + (cols + 1) * pad
-    sheet_h = top_banner + rows * (th + hdr_h) + (rows + 1) * pad
-
-    sheet = Image.new("RGB", (sheet_w, sheet_h), (242, 244, 246))
-    sd = ImageDraw.Draw(sheet)
-
-    zh_bold_idx = 2 if (FONT_ZH and FONT_ZH.endswith("Hiragino Sans GB.ttc")) else 0
-    f_big = _load_font(FONT_ZH, 34, index=zh_bold_idx)
-    f_sub = _load_font(FONT_ZH, 20, index=0)
-    f_lbl = _load_font(FONT_ZH, 22, index=zh_bold_idx)
-    f_tag = _load_font(FONT_ZH, 18, index=0)
-
-    sd.text((pad, 26), "日式学术 PPT 配色方案样张（10 选 1）", font=f_big, fill=(35, 42, 50))
-    sd.text((pad, 72), "同一套极简去 AI 味版式在不同低饱和学术色板下的实景对比 — 直接报编号即可全局套用", font=f_sub, fill=(90, 100, 112))
-
-    for idx, pal in enumerate(PALETTES):
-        r, c = divmod(idx, cols)
-        px = pad + c * (tw + pad)
-        py = top_banner + pad + r * (th + hdr_h + pad)
-        name, tag = pal[0], pal[1]
-        sd.text((px + 2, py + 6), name, font=f_lbl, fill=(35, 42, 50))
-        nw = f_lbl.getlength(name)
-        sd.text((px + nw + 18, py + 10), f"— {tag}", font=f_tag, fill=(95, 105, 116))
-        card = draw_sample_slide(pal, args.title, args.big_num, args.unit, args.item1, args.item2)
-        sheet.paste(card, (px, py + hdr_h))
-        sd.rectangle([px, py + hdr_h, px + tw, py + hdr_h + th], outline=(200, 206, 212), width=2)
-
-    sheet.save(args.out)
-    print(f"SAVED SAMPLER: {args.out} ({sheet_w}x{sheet_h})")
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--title", default="調査の進め方")
+    group = ap.add_mutually_exclusive_group()
+    group.add_argument("--big-num")
+    group.add_argument("--focus")
+    ap.add_argument("--unit")
+    ap.add_argument("--item1", default="調査対象")
+    ap.add_argument("--item2", default="記録方法")
+    ap.add_argument("--detail1", default="どの地域で、誰に聞くか")
+    ap.add_argument("--detail2", default="発言と観察を分けて記録")
+    ap.add_argument("--photo", type=Path)
+    mode = ap.add_mutually_exclusive_group()
+    for opt in ("--select", "--recommend", "--main", "--from-image", "--from-pptx"):
+        mode.add_argument(opt)
+    ap.add_argument("--recommended-out", type=Path)
+    ap.add_argument("--accent")
+    a = ap.parse_args()
+    try:
+        picks = selection(a.recommend) if a.recommend else []
+        if bool(a.recommended_out) != bool(picks) or (picks and len(picks) != 4):
+            ap.error("Use --recommend with four IDs and --recommended-out")
+        custom = any((a.main, a.from_pptx, a.from_image))
+        if a.accent and not custom:
+            ap.error("--accent needs --main, --from-image or --from-pptx")
+        targets = [a.out] + ([a.recommended_out] if picks else [])
+        sources = [Path(v).resolve() for v in (a.photo, a.from_image, a.from_pptx) if v]
+        if any(t.suffix.lower() != ".png" or t.resolve() in sources for t in targets):
+            ap.error("Specify a separate .png output")
+        if picks and a.out.resolve() == a.recommended_out.resolve():
+            ap.error("Use distinct output files")
+        if custom:
+            p = custom_palette(a)
+            render([("自选", p)], a, a.out, "自选配色样张")
+            a.out.with_suffix(".json").write_text(
+                json.dumps(p, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+        else:
+            items = selection(a.select) if a.select else list(CATALOG.items())
+            render(items, a, a.out, f"日式学术发表   /   {len(items)} 套配色")
+            if picks:
+                render(picks, a, a.recommended_out, "本次推荐   /   按原编号选择")
+    except (ValueError, OSError, KeyError, BadZipFile, ET.ParseError) as e:
+        ap.error(str(e))
 
 
 if __name__ == "__main__":

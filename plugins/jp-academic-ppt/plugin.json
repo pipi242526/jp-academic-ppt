@@ -1,8 +1,8 @@
 {
   "name": "jp-academic-ppt",
   "displayName": "日式学术去 AI 味 PPT",
-  "version": "1.1.0",
-  "description": "日本大学发表・ゼミ汇报・研究发表专用「去 AI 味、基础扎实、有松弛感」PPT 制作与质检插件：含开工省 Token 定调、10 套低饱和日式学术配色盲选、原生可编辑 python-pptx 库（全链路东亚字体锁定防宋体回退与防重叠图表）及自动视觉质检闭环。",
+  "version": "1.2.0",
+  "description": "日本大学课堂、ゼミ与研究发表用 PowerPoint 制作及质检。支持 CF-R 和学术写作协作，18 套配色、三页样稿确认与左右留白检查。",
   "logo": "assets/logo.png",
   "author": {
     "name": "pipi242526",
@@ -11,7 +11,7 @@
   "homepage": "https://github.com/pipi242526/jp-academic-ppt",
   "repository": "https://github.com/pipi242526/jp-academic-ppt",
   "suggestedPrompts": [
-    "根据我的报告帮我做一份日式大学发表 PPT（先定调并生成 10 套配色样张给我选）",
+    "根据我的报告制作日语课堂发表 PPT，先确认重点和风格，选色后给我看三页样稿",
     "把这份现成的 .pptx 按日式极简学术风格重构，去掉 AI 味并修正上重下空",
     "帮我全面质检这份日式发表 PPT（查字体回退、图表标签重叠、留白与页脚出典）"
   ]

@@ -3,14 +3,16 @@
 jp_pptlib.py — Reusable python-pptx helper library for clean, de-AI'd Japanese academic slides.
 
 Features:
-- 10 curated low-saturation Japanese academic color palettes (01..10) + blend_white() diagram shades
+- 18 curated low-saturation Japanese academic color palettes (01..18) + blend_white() diagram shades
 - Strict East-Asian XML font binding (a:latin / a:ea / a:cs -> メイリオ) for Mac/Win parity
-- Pure white header (single soft hairline, NO top-right badge) + unified footer (left citation, right plain page number)
+- Minimal header (single soft hairline, NO top-right badge) + unified footer (left citation, right plain page number)
 - Zero AI-slop primitives (right-angle rects only, shadow=False, 3-line Japanese academic tables)
 - Optical vertical centering helper center_y(block_h) to prevent top-heavy bottom-void slides
 - Anti-distortion picture_fit (cover / contain) and native speaker notes helper
 """
-import io, math, os
+import json
+import math
+from pathlib import Path
 from PIL import Image
 from pptx import Presentation
 from pptx.util import Cm, Pt
@@ -35,29 +37,18 @@ STAGE_BOT = 17.20                    # Effective stage height = 14.55 cm
 FONT_JA   = "メイリオ"
 
 # ==============================================================================
-# 10 CURATED LOW-SATURATION JAPANESE ACADEMIC PALETTES
-# ==============================================================================
-PALETTES = {
-    "01": {"name": "石板蓝 Slate Navy",     "main": "2B4C7E", "tint": "F3F6FA", "accent": "C86D2D", "ink": "2B333E", "sub": "5A6572", "rule": "DCE4EC"},
-    "02": {"name": "浅葱青 Asagi Teal",     "main": "26687A", "tint": "F1F7F8", "accent": "C96A4B", "ink": "263338", "sub": "58686E", "rule": "D9E7EA"},
-    "03": {"name": "苔青绿 Soft Sage",      "main": "3B6E5C", "tint": "F2F7F5", "accent": "C97B36", "ink": "2A3330", "sub": "5A6662", "rule": "DAE6E1"},
-    "04": {"name": "温润栗棕 Warm Umber",   "main": "6B4E3D", "tint": "F8F5F2", "accent": "3D6B7E", "ink": "332E2B", "sub": "6B615B", "rule": "E8E0DA"},
-    "05": {"name": "淡墨紫 Muted Indigo",   "main": "524B75", "tint": "F5F4F9", "accent": "C27840", "ink": "2E2C38", "sub": "625F70", "rule": "E2E0EC"},
-    "06": {"name": "胭脂红 Muted Burgundy", "main": "7D3542", "tint": "FAF3F4", "accent": "3B6778", "ink": "332A2C", "sub": "6B5D60", "rule": "EBDDE0"},
-    "07": {"name": "银灰极简 Graphite",     "main": "3D454D", "tint": "F4F5F6", "accent": "B84A39", "ink": "262A2E", "sub": "60676E", "rule": "DFE3E6"},
-    "08": {"name": "暖沙橄榄 Olive Sand",   "main": "5A6E45", "tint": "F5F7F2", "accent": "B86B43", "ink": "2E332A", "sub": "60695A", "rule": "E1E7DA"},
-    "09": {"name": "雾霾蓝灰 Dusty Blue",   "main": "4A6580", "tint": "F3F6F9", "accent": "C77A4A", "ink": "2C343D", "sub": "5E6975", "rule": "DEE5EC"},
-    "10": {"name": "陶土暖橙 Terracotta",   "main": "A65437", "tint": "FAF4F1", "accent": "355C73", "ink": "362C29", "sub": "6E5E59", "rule": "EDE1DC"},
-}
+# Shared with the Pillow-only sampler. Keep PALETTES compatible with older builders.
+_PALETTE_FILE = Path(__file__).with_name("palettes.json")
+_CATALOG = json.loads(_PALETTE_FILE.read_text(encoding="utf-8"))
+PALETTES = {code: {k: v for k, v in p.items() if k not in ("tag", "bg")}
+            for code, p in _CATALOG.items()}
 
 
 def get_palette(code: str = "01") -> dict:
-    key = str(code).zfill(2)
+    key = str(code).strip().zfill(2)
     if key not in PALETTES:
-        raise ValueError(f"Unknown palette code '{code}'. Choose 01..10.")
-    p = dict(PALETTES[key])
-    p["bg"] = "FFFFFF"
-    return p
+        raise ValueError(f"Unknown palette code '{code}'. Choose 01..18.")
+    return dict(PALETTES[key], bg=_CATALOG[key]["bg"])
 
 
 def blend_white(hex_str: str, alpha: float) -> str:
@@ -473,7 +464,7 @@ def add_header(slide, title: str, page_num: int, pal: dict, citation: str = None
 def add_cover(prs: Presentation, title_lines: list, meta_lines: list, pal: dict, notes: str = None):
     """Pure white minimalist Japanese academic cover (no decorative bars/lines, no page number)."""
     slide = prs.slides.add_slide(prs.slide_layouts[6])
-    set_slide_bg(slide, pal["bg"])
+    set_slide_bg(slide, "FFFFFF")
     title_paras = [
         {"runs": [(t, 38, True, pal["ink"])], "line_spacing": 1.15, "space_after": 12 if i < len(title_lines) - 1 else 0}
         for i, t in enumerate(title_lines)
@@ -494,11 +485,13 @@ def add_cover(prs: Presentation, title_lines: list, meta_lines: list, pal: dict,
 
 def set_cell_borders(cell, top=None, bottom=None, left=None, right=None):
     tcPr = cell._tc.get_or_add_tcPr()
-    for side, spec in (("lnT", top), ("lnB", bottom), ("lnL", left), ("lnR", right)):
+    # DrawingML requires lnL, lnR, lnT, lnB in that order before the cell fill.
+    for pos, (side, spec) in enumerate((("lnL", left), ("lnR", right), ("lnT", top), ("lnB", bottom))):
         existing = tcPr.find(qn(f"a:{side}"))
         if existing is not None:
             tcPr.remove(existing)
-        ln = etree.SubElement(tcPr, qn(f"a:{side}"))
+        ln = etree.Element(qn(f"a:{side}"))
+        tcPr.insert(pos, ln)
         if spec is None:
             etree.SubElement(ln, qn("a:noFill"))
         else:

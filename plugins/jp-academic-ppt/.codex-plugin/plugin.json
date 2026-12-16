@@ -1,7 +1,7 @@
 {
   "name": "jp-academic-ppt",
-  "version": "1.1.0",
-  "description": "日本大学发表・ゼミ汇报・研究发表专用「去 AI 味、基础扎实、有松弛感」PPT 制作与质检插件。",
+  "version": "1.2.0",
+  "description": "日本大学课堂、ゼミ与研究发表用 PowerPoint 制作及质检。支持 CF-R 和学术写作协作，18 套配色、三页样稿确认与左右留白检查。",
   "author": {
     "name": "pipi242526",
     "url": "https://github.com/pipi242526"
@@ -12,8 +12,8 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "JP Academic PPT",
-    "shortDescription": "日本高校发表专用去 AI 味极简 PPT 生成与自动视觉质检插件",
-    "longDescription": "面向日本大学发表、ゼミ汇报与研究发表的原生 PowerPoint (.pptx) 生成与质检工作流：包含开工省 Token 定调、10 套低饱和日式学术配色样张可视化盲选、python-pptx 原生库（全链路东亚字体锁定防宋体回退、软换行防误加段距、防重叠柱图）、真实字体渲染与反上重下空自动质检。",
+    "shortDescription": "日本大学发表用 PPT，确认方向、配色和样稿后生成并质检",
+    "longDescription": "日本大学课堂、ゼミ与研究发表用 PowerPoint 制作及质检。支持 CF-R 和学术写作协作，18 套配色、三页样稿确认与左右留白检查。 可独立运行，提供原生表格、图表、动画、日语备注和真实字体预览。",
     "developerName": "pipi242526",
     "category": "Productivity",
     "capabilities": [
@@ -23,7 +23,7 @@
     "websiteURL": "https://github.com/pipi242526/jp-academic-ppt",
     "defaultPrompt": [
       "帮我做一份日式大学发表 PPT",
-      "先生成 10 套日式学术配色样张给我选",
+      "先读我的原稿并确认方向，再从18套配色中推荐4套",
       "质检这份日式发表 PPT 的字体与排版"
     ],
     "brandColor": "#25426B",

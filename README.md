@@ -19,20 +19,14 @@
 
 ---
 
-## 为什么做这个插件？
+## 从原稿到发表
 
-AI 生成的学术 PPT 往往一眼就能看出「机器味」：满屏圆角卡片、等宽三栏、右上角重复小徽章、无意义的装饰短线、每页底部硬塞灰底总结条、少字页「上重下空」，甚至在 Mac / 中文版 PowerPoint 打开后**图表汉字悄悄回退成宋体、数据标签互相碰撞、段内换行被误撑出大空行**。
+先从论文或报告中找出最值得讲清楚的问题。用户依次确认制作方向、配色、三页实际样稿后，再生成完整文件。可以使用本机已有的 `academic-study`（CF-R）和 `academic-writing`，也可以独立运行。
 
-**`jp-academic-ppt`** 基于大阪大学・广岛大学・京都外国语大学等日本高校官方发表指南与『伝わるデザイン』规范，结合多轮 PowerPoint 实机渲染踩坑总结，打造了一套**从定调 → 盲选配色 → 原生可编辑 `.pptx` 生成 → 真字体离线渲染与自动质检**的完整闭环：
-
-- **真正「去 AI 味」的「見る資料」**：1 页 1 主题、体言止め、无圆角/无阴影/无冗余装饰线、平等并列项绝不乱变色、少字页垂直光学居中打破「上重下空」。
-- **100% 原生可编辑 PowerPoint**：不是把网页截图糊进 PPT——正文、日式三线表、矢量示意图、**内嵌真实 `.xlsx` 数据的 Excel 图表**、点击触发动画与全页 `ノート` 日语口语演讲稿全部原生可编辑。
-- **彻底根治 PowerPoint 跨平台 OOXML 暗坑**：
-  - 全链路锁定 `メイリオ`（`theme1.xml`/`theme2.xml` + 正文 run + Excel 图表 `<c:chartSpace>` 同步写入 `a:latin`/`a:ea`/`a:cs` + `lang="ja-JP"`），杜绝中/日版 PowerPoint 回退宋体；
-  - 段内多行统一输出 `<a:br/>` 软换行，杜绝 PowerPoint 把原始 `\n` 当硬回车误加段后距；
-  - 簇状柱状图自动设置负 `overlap`（柱间留气口）并按柱宽自动拟合数据标签与横轴字号，彻底告别相邻数值相撞。
-
----
+- 每页一个要点。以日语短句、实地记录、图表和具体例子组织内容。讲稿写入演讲者备注。
+- 正文、三线表、矢量示意图、内嵌 Excel 图表和点击动画均为原生 PowerPoint 对象。
+- 日语字体写入主题、正文和图表。段内使用软换行，簇状柱图按柱宽调整间隔及标签。
+- 真实字体预览后检查页面边界、上下和左右留白、连续重复的布局。保留有意的非对称构图。
 
 ## 效果一览
 
@@ -42,11 +36,11 @@ AI 生成的学术 PPT 往往一眼就能看出「机器味」：满屏圆角卡
 
 ![4-slide de-AI'd showcase preview](./docs/sample-slides-preview.png)
 
-### 2. 10 套低饱和护眼日式学术配色盲选样张
+### 2. 18 套日式学术配色样张
 
-> 动工前自动带入你的课题标题生成实景对比图，直接报编号（`01`～`10`）即可全局生效
+> 用课题中的同一组内容比较颜色。先看四套推荐，也可从全部 18 套中选择。回复编号后进入三页打样。
 
-![10 Japanese academic palettes sampler](./docs/palette-sampler.png)
+![18 Japanese academic palettes sampler](./docs/palette-sampler.png)
 
 ---
 
@@ -125,61 +119,31 @@ pip install python-pptx pillow
 
 ---
 
-## 标准四阶段工作流
+## 工作流程
 
-```text
-阶段一：省 Token 开工定调（读材料，只问缺项）          ──▶  ★ 等你确认
-阶段二：生成 10 选 1 低饱和日式学术配色实景样张         ──▶  ★ 直接报编号
-阶段三：写逐页文稿 MD ─▶ 调用 jp_pptlib.py 生成原生 .pptx
-阶段四：真字体渲染 1920×1080 PNG ─▶ 自动质检全绿 ─▶ 视觉复核交付
-```
+1. **确认方向**。阅读原始材料，提出内容取舍、视觉建议和需要调整的细节，等待用户回应。
+2. **确认配色**。给出 4 套推荐和 18 套总览，也支持重新推荐、照片取色、参考稿取色和自定义颜色。
+3. **确认样稿**。先交封面、代表性图文页和证据页。用户要求调整时修改样稿，确认后再制作全稿。
+4. **制作**。编写逐页文稿，基于通过的样稿生成原生可编辑的 `.pptx`。
+5. **检查**。样稿和成品均渲染预览、检查版式及内容，再核对实际文件。
 
-### 常用对话示例
+用户可明确要求直接生成。单独质检、局部调整按指定范围执行。交互流程用项目中的 `.jp-academic-ppt.json` 记录简短的决定和样稿校验值。更改方向或配色会重新开启后续确认。见[具体用法](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/creative-brief.md)。
 
-- *「根据这份 Word 报告，帮我做一份 10 分钟、20 页的日式大学发表 PPT（先定调并生成 10 套配色样张给我选）」*
-- *「把这份旧的 `.pptx` 按日式极简学术风格重构，去掉 AI 味、统一页脚出典并修正上重下空」*
-- *「用 `check_jp_deck.py` 帮我全面体检这份发表 PPT（查字体回退、图表数据标签重叠、段内换行与留白比例）」*
+### 常用请求
 
----
+- 根据这份 Word 报告做 10 分钟的课堂发表。先说说最值得讲什么，以及旧稿哪里该改。
+- 我喜欢第 12 套。先出三页样稿，注意右边的留白。
+- 只检查这份发表 PPT 的字体、引用、图表和版式。
 
-## 仓库结构
+## 开发与测试
 
-```text
-jp-academic-ppt/
-├── .claude-plugin/marketplace.json          # Claude Code 插件市场索引
-├── .agents/plugins/marketplace.json         # OpenAI Codex 插件市场索引
-├── install.sh                               # 三端一键本地安装脚本
-├── docs/                                    # README 视觉样张
-│   ├── sample-slides-preview.png
-│   └── palette-sampler.png
-├── LICENSE                                  # MIT License
-└── plugins/
-    └── jp-academic-ppt/                     # 三端通用插件本体（零重复源码）
-        ├── plugin.json                      # Antigravity / Agent Plugins 1.0 清单
-        ├── .claude-plugin/plugin.json       # Claude Code 清单
-        ├── .codex-plugin/plugin.json        # OpenAI Codex 清单
-        ├── assets/
-        │   ├── logo.png                     # 512×512 视网膜图标（明暗双模式高对比）
-        │   └── logo.svg                     # 矢量源图标
-        ├── README.md
-        └── skills/jp-academic-ppt/          # 技能核心（三端共享）
-            ├── SKILL.md                     # 核心铁律与四阶段工作流
-            ├── references/
-            │   ├── jp-academic-standards.md # 日本高校官方规范 + OOXML 避坑铁律
-            │   ├── palettes.md              # 10 套低饱和学术色板 Token 表
-            │   └── layout-and-anti-slop.md  # 7 种页型原型、反上重下空与 10 禁令
-            └── scripts/
-                ├── jp_pptlib.py             # 原生 python-pptx 公共库
-                ├── render_palette_sampler.py# 10 选 1 配色样张生成器
-                ├── render_pptx_pil.py       # 真字体 1920×1080 渲染与图表防撞检测
-                └── check_jp_deck.py         # 全链路自动化质检脚本
-```
+[技能入口](plugins/jp-academic-ppt/skills/jp-academic-ppt/SKILL.md)链接到学术规范和版式指南。[配色说明](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/palettes.md)列出色板和命令示例。预览与正式稿使用同一份 `scripts/palettes.json`。
 
----
+在仓库根目录运行 `python3 -m unittest discover -s tests -v`。测试使用临时目录和通用示例材料。
 
 ## 自动质检项（`check_jp_deck.py`）
 
-每次生成完 `.pptx` 后，自动扫描以下 **8 类必检红线**：
+检查文件时同时传入匹配的逐页 PNG，才能计算实际留白。左右重心和重复布局作为目视复核建议单独列出。
 
 | 检测项 | 拦截内容 |
 | :--- | :--- |
@@ -191,8 +155,8 @@ jp-academic-ppt/
 | **去 AI 味红线** | 拦截违禁圆角卡片、`ご清聴ありがとうございました` 独立致谢页、AI 套话与未清理占位符 |
 | **基础可读性** | 拦截元素越界、正文小字（`<13pt`）、片假名/URL 常见错别字 |
 | **演讲者备注** | 检查每页是否完整写入 `ノート` 备注栏 |
-
----
+| **左右重心** | 在正文范围估算实际笔画分布与连续空白，标出重心明显偏移的页面 |
+| **连续版式** | 复核连续三页及以上的相似构图，保留必要的连续对比 |
 
 ## License
 

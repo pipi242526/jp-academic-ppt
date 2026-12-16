@@ -1,0 +1,127 @@
+"""Record explicit decisions for one deck. Progress never depends on parsing chat text."""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+from zipfile import BadZipFile
+
+STEPS = ("direction", "palette", "sample")
+STATE = ".jp-academic-ppt.json"
+
+
+def history(project):
+    f = Path(project) / STATE
+    if not f.exists():
+        return []
+    records = json.loads(f.read_text(encoding="utf-8"))
+    if [r["step"] for r in records] != list(STEPS[: len(records)]):
+        raise ValueError("Invalid review order")
+    return records
+
+
+def next_step(project):
+    return (STEPS + ("final",))[len(history(project))]
+
+
+def _write(project, entries):
+    f = Path(project) / STATE
+    f.parent.mkdir(exist_ok=True, parents=True)
+    tmp = f.with_suffix(".tmp")
+    tmp.write_text(json.dumps(entries, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    tmp.replace(f)
+
+
+def revise(project, step):
+    """Reopen this decision and invalidate only later approvals."""
+    _write(project, history(project)[: STEPS.index(step)])
+
+
+def _sample(path):
+    from pptx import Presentation
+
+    from pptx.exc import PackageNotFoundError
+
+    try:
+        count = len(Presentation(str(path)).slides)
+    except (BadZipFile, PackageNotFoundError, KeyError) as exc:
+        raise ValueError("Cannot open the sample deck") from exc
+    if path.suffix.lower() != ".pptx" or count != 3:
+        raise ValueError("The sample must contain three slides")
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def approve(project, step, decision, deck=None):
+    entries = history(project)
+    if step not in STEPS or next_step(project) != step:
+        raise ValueError("Expected " + next_step(project))
+    if not decision.strip():
+        raise ValueError("Record the user's decision")
+    entry = dict(step=step, decision=decision.strip())
+    if step == "palette" and decision.strip().isdigit():
+        number = int(decision)
+        if not 1 <= number <= 18:
+            raise ValueError("Use palette 01..18")
+        entry["decision"] = f"{number:02d}"
+    if step == "sample":
+        if not deck:
+            raise ValueError("Supply the reviewed sample via --deck")
+        p = Path(deck).resolve()
+        entry["file"] = str(p.relative_to(Path(project).resolve()))
+        entry["sha256"] = _sample(p)
+    _write(project, entries + [entry])
+
+
+def check(project, stage):
+    if stage not in ("sample", "final") or next_step(project) != stage:
+        raise ValueError("Expected " + next_step(project))
+    if stage == "final":
+        record = history(project)[-1]
+        if record["sha256"] != _sample(Path(project) / record["file"]):
+            raise ValueError("Sample changed. Reopen sample review.")
+
+
+def save(prs, project, filename, stage):
+    """Use for the interactive workflow. Preserve the approved sample as a separate file."""
+    check(project, stage)
+    if stage == "sample" and len(prs.slides) != 3:
+        raise ValueError("Preview only three slides")
+    dst = (Path(project) / filename).resolve()
+    dst.relative_to(Path(project).resolve())
+    if dst.suffix.lower() != ".pptx":
+        raise ValueError("Use a .pptx file")
+    if dst.exists():
+        raise FileExistsError(f"Choose a new output name: {dst.name}")
+    prs.save(str(dst))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("project", type=Path)
+    cmd = ap.add_subparsers(dest="cmd", required=True)
+    cmd.add_parser("status")
+    cmd.add_parser("revise").add_argument("step", choices=STEPS)
+    cmd.add_parser("check").add_argument("step", choices=("sample", "final"))
+    confirm = cmd.add_parser("approve")
+    confirm.add_argument("step", choices=STEPS)
+    confirm.add_argument("decision")
+    confirm.add_argument("--deck", type=Path)
+    args = ap.parse_args()
+    try:
+        if args.cmd == "revise":
+            revise(args.project, args.step)
+        elif args.cmd == "approve":
+            approve(args.project, args.step, args.decision, args.deck)
+        elif args.cmd == "check":
+            check(args.project, args.step)
+        print(
+            json.dumps(
+                dict(next=next_step(args.project), confirmed=history(args.project)), ensure_ascii=False
+            )
+        )
+    except (ValueError, OSError) as e:
+        ap.error(str(e))
+
+
+if __name__ == "__main__":
+    main()

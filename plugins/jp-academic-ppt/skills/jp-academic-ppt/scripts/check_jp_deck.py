@@ -11,6 +11,7 @@ Checks:
 6. Banned placeholders / typos / AI-slop clichés / 「ご清聴ありがとう」 slide
 7. Vertical balance (top-gap vs bottom-gap inside content stage -> catches '上重下空')
 8. Healthy whitespace ratio (>=35% clean open space on non-full-diagram slides)
+9. Review horizontal imbalance and repeated body layouts
 
 Usage:
   uv run --offline --with python-pptx --with pillow python3 check_jp_deck.py <deck.pptx> [preview_dir]
@@ -58,12 +59,59 @@ def vertical_balance(png_path):
     return top_gap, bot_gap, ws
 
 
+def horizontal_balance(png_path):
+    """Estimate visible ink, excluding the header, footer and normal side margins."""
+    from PIL import Image
+    with Image.open(png_path) as im:
+        w, h = im.size
+        body = im.convert("L").crop((round(w*.065), round(h*.155), round(w*.935), round(h*.875)))
+    # Ignore very pale paper, gridlines and faint rules. Measure ink, not textbox widths.
+    mask = body.resize((240,120)).point(lambda v: max(0,215-v))
+    columns = mask.resize((240,1), getattr(Image, "Resampling", Image).BOX).tobytes()
+    occupied = [i for i, v in enumerate(columns) if v]
+    if not occupied:
+        return None
+    left = occupied[0]/240
+    right = (239-occupied[-1])/240
+    center = sum((i+.5)*v for i,v in enumerate(columns))/(240*sum(columns))
+    return left, right, center
+
+
+def side_review(stats):
+    if not stats:
+        return ""
+    left, right, center = stats
+    # A heavy picture or an intentionally narrow centered quote alone is not a problem.
+    if right >= .25 and right-left >= .20 and center < .37:
+        return "右侧连续空白，重心偏左"
+    if left >= .25 and left-right >= .20 and center > .63:
+        return "左侧连续空白，重心偏右"
+    return ""
+
+
+def body_layout(slide, width, height):
+    """Coarse positions of substantive objects. Ignore text length and decorative lines."""
+    marks = []
+    for s in slide.shapes:
+        if s.top is None or not .15 <= (s.top + s.height/2)/height < .90:
+            continue
+        if s.has_text_frame and not s.text.strip():
+            continue
+        if s.shape_type == MSO_SHAPE_TYPE.LINE:
+            continue
+        marks.append((int(s.shape_type),round(16*s.left/width),round(12*s.top/height),
+                      round(10*s.width/width),round(10*s.height/height)))
+    return tuple(sorted(marks))
+
+
 def main():
     pptx_path = sys.argv[1]
     png_dir = sys.argv[2] if len(sys.argv) > 2 else None
     prs = Presentation(pptx_path)
     W, H = prs.slide_width, prs.slide_height
     pngs = sorted(glob.glob(os.path.join(png_dir, '*.png'))) if png_dir else []
+    if any(re.fullmatch(r's[0-9]+[.]png', os.path.basename(p)) for p in pngs):
+        pngs = [os.path.join(png_dir, f"s{i:02d}.png") for i in range(1,len(prs.slides)+1)]
 
     print(f"# 日式 PPT 自动质检报告：{os.path.basename(pptx_path)}")
     print(f"总页数：{len(prs.slides)}  尺寸：{W/CM:.2f} × {H/CM:.2f} cm\n")
@@ -91,7 +139,15 @@ def main():
                     print(f"[GLOBAL] 主题字体未锁定({tname})：{', '.join(bad_theme)}")
                     total_issues += 1
 
+    previous = None
+    repeat = review_count = 0
     for idx, slide in enumerate(prs.slides, 1):
+        review = []
+        layout = body_layout(slide, W, H)
+        repeat = repeat + 1 if layout and layout == previous else 1
+        previous = layout
+        if repeat >= 3:
+            review.append(f"连续{repeat}页正文布局接近，检查是否适合连续比较")
         issues = []
         fonts = set()
         chars = 0
@@ -190,7 +246,7 @@ def main():
             issues.append("缺少演讲者备注(ノート)")
 
         ws_str = ""
-        if pngs and idx <= len(pngs):
+        if idx <= len(pngs) and os.path.isfile(pngs[idx-1]):
             tg, bg, ws = vertical_balance(pngs[idx - 1])
             ws_str = f"  上空:{tg*100:2.0f}% 下空:{bg*100:2.0f}% 留白:{ws*100:.0f}%"
             if idx > 1 and bg > 0.28 and bg > tg * 2.0 + 0.08:
@@ -198,11 +254,26 @@ def main():
             if ws < 0.35:
                 issues.append(f"版面偏挤（留白率仅 {ws*100:.0f}%）")
 
+            stats = horizontal_balance(pngs[idx-1])
+            if stats:
+                left, right, center = stats
+                ws_str += f" 左空:{left:.0%} 右空:{right:.0%}"
+                label = side_review(stats)
+                titles = [s.text.strip() for s in slide.shapes if s.has_text_frame and s.top < H*.14]
+                # A reference list and a table have a natural ragged edge.
+                if (label and idx > 1 and not any(t.startswith(("参考文献", "引用文献")) for t in titles)
+                        and not any(s.has_table for s in slide.shapes)):
+                    review.append(label)
+        elif png_dir:
+            issues.append("缺少本页渲染图")
         total_issues += len(issues)
-        status = "OK" if not issues else " | ".join(issues)
+        status = " | ".join(issues) if issues else ("请目视复核" if review else "OK")
         print(f"P{idx:02d} | 字数:{chars:3d} | 最小字:{min_pt:4.0f}pt | 备注:{notes_len:3d}字{ws_str} | 字体:{','.join(sorted(fonts))} | {status}")
 
-    print(f"\n总提示数：{total_issues}")
+        if review:
+            review_count += len(review)
+            print(f"  P{idx:02d} 目视复核 | " + " | ".join(review))
+    print(f"\n总提示数：{total_issues}（另有 {review_count} 项版式建议需目视复核）")
 
 
 if __name__ == "__main__":

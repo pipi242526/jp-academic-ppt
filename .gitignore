@@ -5,3 +5,6 @@ __pycache__/
 .venv/
 *.tmp
 *.bak
+.jp-academic-ppt.json
+.jp-academic-ppt.tmp
+.ruff_cache/

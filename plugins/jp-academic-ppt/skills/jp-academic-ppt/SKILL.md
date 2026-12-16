@@ -1,15 +1,45 @@
 ---
 name: jp-academic-ppt
 description: >-
-  日本大学发表・ゼミ汇报・课程发表・研究发表专用「去 AI 味、基础扎实、有松弛感」PPT 制作与质检技能。
-  适用于制作、重构、排版或检查面向日本高校（或日式极简「見る資料」风格）的 PowerPoint (.pptx) 演示文稿。
-  包含：开工省 Token 定调提问（方案 A）、10 套低饱和日式学术配色实景样张可视化盲选、原生可编辑 python-pptx 生成库、
-  真实メイリオ字体渲染预览与反「上重下空」自动视觉质检闭环。
+  为日本大学课堂、ゼミ、毕业研究制作、重做或质检原生可编辑 PowerPoint。
+  论文转发表时自动衔接 CF-R 精读和学术写作。整稿制作先确认内容及风格，再选配色和审阅三页样稿。
+  支持 18 套配色、日语演讲备注、三线表、图表、动画和视觉质检。
 ---
 
-# 日式学术去 AI 味 PPT 制作技能（jp-academic-ppt）
+# JP Academic PPT
 
-核心目标：**让听众在 3 秒内看懂逻辑，完全看不出是 AI 做的——先打牢结构、留白与可读性基础，再极度克制地用色与排版。**
+## 制作和重做
+
+使用技能文件所在目录的脚本。首次制作和整稿重做默认有三次确认。每到一个 **★停** 节点，向用户展示实际结果并结束当前回复，收到该步明确选择后再继续。单独报色号只确认配色。用户明确要求直接生成时按其指示简化。只检查或局部调整现有文件时直接处理指定范围。
+
+### 1. 读原材料，确认制作方向 ★停
+
+先读[材料协作和确认记录](references/creative-brief.md)与[视觉方向](references/style-profiles.md)。论文、研究报告、实地调查自动使用现有的 `academic-study`（CF-R）和 `academic-writing`，按可用情况分别调用。以本次原始文件为依据，旧稿只用于识别偏好和待改处。给出主线、依据和有针对性的建议，一次确认**想要的样子、内容重点、具体调整**。只补问影响制作的时长、封面、素材等缺项。在此停下，暂不生成色卡或幻灯片。
+
+### 2. 看同一内容的配色 ★停
+
+按[配色说明](references/palettes.md)运行 `scripts/render_palette_sampler.py`。把本次课题中的真实标题和两条短内容放入样张，优先给出 4 套推荐和全部 18 套总览，解释首选。可换一批、从照片或参考稿取色、按色号混搭。等待用户选择。选择后只进入三页样稿。
+
+### 3. 看三页实际样稿 ★停
+
+先写三页试稿，再用 [jp_pptlib.py](scripts/jp_pptlib.py) 和 [review.py](scripts/review.py) 生成独立可编辑样稿。默认含封面、代表性图文页、数据或对照页。用户提出的具体版式问题优先纳入样稿。按第 5 步渲染质检并展示三页实图，询问内容、版式和细节。用户确认样稿后再写全稿。已确认的三个决定按[确认记录](references/creative-brief.md)分步记录。对旧项目重新制作时另建版本目录。
+
+### 4. 编写逐页文稿，生成原生 PPTX
+
+先写 `0_场景卡与逐页文稿.md`，列出每页标题、上屏文字、数据与来源、图像、页型和讲稿。核对确认的样稿、听众、时长、表格和动画等要求。按[学术发表规范](references/jp-academic-standards.md)与[版式指南](references/layout-and-anti-slop.md)使用原生库。用 `center_y`、`picture_fit`、`add_three_line_table`、`style_chart_minimal`、`add_notes` 等处理适用页面。复用已确认样稿的生成函数，按内容调整布局。
+
+### 5. 渲染、质检、复核
+
+样稿和成品各用独立预览目录。使用真实日文字体检查全部页面。
+
+```bash
+python3 scripts/render_pptx_pil.py "$deck" "$preview" "$overview"
+python3 scripts/check_jp_deck.py "$deck" "$preview"
+```
+
+- 检查总览和重点单页，修复渲染警告、重叠、溢出、日文孤字及上下失衡，重跑至 `warns=NONE`。人工复核左右重心和连续相似版式，保留有用途的非对称构图。
+- 回对原文、证据、引用和讲稿。验证文件实际页数、表格、图表及动画位置和触发方式。可用时在 PowerPoint 复查。
+- 交付文件、关键检查结果、实质缺项与建议用户重点确认之处。保留原件。样稿交付后仍在第 3 步等待。
 
 ## 五条铁律
 
@@ -18,73 +48,3 @@ description: >-
 3. **反「上重下空」**：少字页绝不机械顶对齐留出底部死白，而是把内容块在页眉线与页脚之间做**垂直光学居中**（上下留白比控制在 1:1～1:1.3），并顺势放大主数字、要点或分栏字号。
 4. **严格日式学术规范**：全篇统一无衬线日文黑体（`メイリオ` 等，**主题 `theme1.xml` + 正文 run + 原生图表 `<c:chartSpace>` 全链路锁死 `a:latin`/`a:ea`/`a:cs` + `lang="ja-JP"`**，严禁中文版 PowerPoint 回退宋体；段内软换行必须用 `<a:br/>` 禁原始 `\n`；簇状柱图必须设负 `overlap` + 自动拟合数据标签防重叠）；条列用**体言止め**；图题在下、表题在上；**页脚左出典・右纯数字页码同底线对齐**（不写总页数，自绘模式图写 `〜をもとに作成`）；最后停在 `まとめ`（答辩留屏，不做致谢页），参考文献置末页；每页自带 `ノート` 日语演讲备注。
 5. **先自查，再交稿**：每次生成 `.pptx` 后必须跑真实字体渲染出逐页 PNG 与总览图，先过自动质检脚本再亲眼看图，修完所有溢出、重叠、孤字换行与上重下空后再交付。
-
----
-
-## 标准四阶段工作流
-
-标 **★停** 的节点等待用户确认后再推进，避免盲做浪费 Token。
-
-### 阶段一：开工简短定调（方案 A，省 Token）★停
-
-收到主题、报告或要求后，先通读已有材料；**能从文件读出的不问**，用 3～4 个简短聚焦问题一次问清缺项：
-1. **发表场合与时长**：课堂小发表 / ゼミ文献汇报 / 毕设・学会？预计几分钟？
-2. **封面缺项**：源文未写明时，确认是否补全 `授業科目名`、`学部・学科`、`学籍番号`、`氏名`。
-3. **内容侧重点与素材**：本次偏重逻辑条列、数据图表还是实拍案例？是否有现成照片/图源？
-4. **风格倾向**：默认「极简松弛・基础优先」，如有特别偏好（如某类色调或学校指定色）提前说明。
-
-### 阶段二：10 选 1 配色样张可视化盲选 ★停
-
-定调后，用本技能自带脚本生成一张**「单张代表内容页 × 10 种低饱和日式配色实景样张」**（带本次课题相关标题），把图片路径发给用户直接报编号（`01`～`10`，或自由混搭）。其中 `<SKILL_DIR>` 为本 `SKILL.md` 所在目录（Claude Code 中亦可用 `${CLAUDE_PLUGIN_ROOT}/skills/jp-academic-ppt`）：
-
-```bash
-uv run --with pillow python3 "<SKILL_DIR>/scripts/render_palette_sampler.py" \
-  --title "<代表页标题>" \
-  --out "<项目目录>/配色方案样张_10选1.png"
-```
-> 若处于离线沙盒且依赖已缓存，可加 `--offline`；若环境已装 `python-pptx` 与 `pillow`，可直接用 `python3` 运行。
-
-* 配色完整 Token 与适用学科对照见 [references/palettes.md](./references/palettes.md)。
-
-### 阶段三：写逐页文稿（MD）→ 原生可编辑生成（`.pptx`）
-
-1. **先写逐页 MD 文稿**（`0_场景卡与逐页文稿.md`）：冻结每页标题、上屏原文（体言止め）、数据、出典、配图与版式分工。**严禁编造数字或文献**；源文缺漏数据/漏列参考文献标出提醒。
-2. **编写生成脚本**：导入 [scripts/jp_pptlib.py](./scripts/jp_pptlib.py)（内含 10 套配色 Token、XML 东亚字体锁定、统一页脚左出典+右纯数字页码、日式三线表、矢量多边形、`picture_fit` 防拉伸裁切、`center_y` 垂直光学居中计算、`add_notes` 演讲者备注），生成原生可编辑 `.pptx`。
-3. 版式原型、行距实机校准与去 AI 味禁令见 [references/layout-and-anti-slop.md](./references/layout-and-anti-slop.md)；完整日式学术写作与排版规范见 [references/jp-academic-standards.md](./references/jp-academic-standards.md)。
-
-### 阶段四：真字体渲染 + 自动质检 + 视觉精修交付
-
-1. **渲染逐页高清图 + 拼总览图**（使用真实 `メイリオ` 字体度量，无 GUI 弹窗阻塞）：
-   ```bash
-   uv run --with python-pptx --with pillow python3 "<SKILL_DIR>/scripts/render_pptx_pil.py" \
-     "<成品.pptx>" "<项目目录>/preview" "<项目目录>/成品总览.png"
-   ```
-2. **运行自动质检**（扫描主题与图表 `a:ea` 字体锁定、双柱数据标签防重叠、段内原始 `\n`、越界、违禁圆角卡片、小字、违禁占位符/错字、**上下留白失衡/上重下空**）：
-   ```bash
-   uv run --with python-pptx --with pillow python3 "<SKILL_DIR>/scripts/check_jp_deck.py" \
-     "<成品.pptx>" "<项目目录>/preview"
-   ```
-3. **亲眼看图精修**：使用图片查看工具（如 `Read` / `read_file` / `view_image`）查看 `成品总览.png` 与重点单页 PNG，重点检查：
-   * 所有标题单行不换行、无单字/助词/右引号 `」` 孤悬换行；
-   * 图文/标线零重叠；
-   * 少字页上下留白均衡（无底部大空洞）；
-   * 平等并列项颜色完全一致、强调色克制；
-   * 全部页面 `warns=NONE` 且无 `上重下空` 报警后再交付。
-4. **交付汇报固定三点**：
-   * 本次完成了什么（页数、选定配色、版式与自查修正项）；
-   * 源文未核实/缺项提醒（如漏列参考文献、缺课程名）；
-   * 请用户重点把关之处（建议关闭旧 PowerPoint 窗口后打开新版检查）。
-
----
-
-## 参考文档与工具清单
-
-| 路径 | 用途 |
-| :--- | :--- |
-| [references/jp-academic-standards.md](./references/jp-academic-standards.md) | 日本高校官方规范（封面5要素、体言止め、図下表上、页脚出典、まとめ留屏、ノート备注、PowerPoint 实机行距校准） |
-| [references/palettes.md](./references/palettes.md) | 10 套低饱和护眼日式学术色板 Token、图表色阶与严格用色纪律 |
-| [references/layout-and-anti-slop.md](./references/layout-and-anti-slop.md) | 反「上重下空」垂直光学居中法、7 种学术页型原型、去 AI 味禁令与 10 秒验毒法 |
-| [scripts/jp_pptlib.py](./scripts/jp_pptlib.py) | 原生 `python-pptx` 公共库（10 色板、XML 字体绑定、页脚、三线表、矢量多边形、图片防拉伸、光学居中计算） |
-| [scripts/render_palette_sampler.py](./scripts/render_palette_sampler.py) | 10 选 1 配色实景样张生成器 |
-| [scripts/render_pptx_pil.py](./scripts/render_pptx_pil.py) | 真实 `メイリオ` 字体度量 PPTX → 1920×1080 PNG 与总览图渲染器 |
-| [scripts/check_jp_deck.py](./scripts/check_jp_deck.py) | 自动质检脚本（含上下留白失衡/上重下空检测） |
