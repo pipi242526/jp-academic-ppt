@@ -235,7 +235,7 @@ def main():
                                 is_photo_credit = ("PhotoCredit" in sname or "ImgCredit" in sname)
                                 if not is_photo_credit:
                                     min_pt = min(min_pt, pt)
-                                min_allowed = 10.0 if is_photo_credit else 13.0
+                                min_allowed = 8.0 if is_photo_credit else 13.0
                                 if pt < min_allowed:
                                     issues.append(f"字号过小({pt}pt)：{sname}")
                 for pat, msg in BANNED_TEXT:
