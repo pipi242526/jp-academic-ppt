@@ -654,6 +654,9 @@ def add_click_animation(slide, shape, effect: str = "fade", is_graphic: bool = F
     Attach a valid PowerPoint OOXML click-triggered entrance animation ('fade' or 'appear')
     to one shape on a slide (supports textboxes, shapes, pictures, and native Excel charts).
     """
+    if effect not in ("fade", "appear") or shape.part is not slide.part:
+        raise ValueError("Use fade or appear and a target on the same slide.")
+    is_graphic = is_graphic or shape.has_chart or shape.has_table
     spid = str(shape.shape_id)
     P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
     A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
@@ -724,9 +727,26 @@ def add_click_animation(slide, shape, effect: str = "fade", is_graphic: bool = F
     '''
     sld_el = slide._element
     old = sld_el.find(f"{{{P_NS}}}timing")
-    if old is not None:
-        sld_el.remove(old)
-    sld_el.append(etree.fromstring(timing_xml))
+    new = etree.fromstring(timing_xml)
+    if old is None:
+        ext = sld_el.find(qn("p:extLst"))
+        sld_el.insert(sld_el.index(ext) if ext is not None else len(sld_el), new)
+        return
+
+    # Preserve earlier effects. Never replace an unfamiliar timing tree.
+    seq = ".//" + qn("p:cTn") + "[@nodeType='mainSeq']/" + qn("p:childTnLst")
+    target = old.find(seq)
+    builds = old.find(qn("p:bldLst"))
+    if target is None or builds is None:
+        raise ValueError("Unsupported existing animation sequence; original timing preserved.")
+    if any(node.get("spid") == spid for node in old.iter(qn("p:spTgt"))):
+        raise ValueError("This shape already has an animation.")
+    group = new.find(seq)[0]
+    next_id = 1 + max(int(node.get("id")) for node in old.iter(qn("p:cTn")))
+    for i, node in enumerate(group.iter(qn("p:cTn")), next_id):
+        node.set("id", str(i))
+    target.append(group)
+    builds.append(new.find(qn("p:bldLst"))[0])
 
 
 def est_lines(text: str, width_cm: float, size_pt: float) -> int:

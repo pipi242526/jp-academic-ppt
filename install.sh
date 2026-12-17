@@ -34,17 +34,28 @@ EOF
 copy_dir_clean() {
   local src="$1"
   local dst="$2"
+  local stage backup
   mkdir -p "$(dirname "$dst")"
-  rm -rf "$dst"
-  cp -R "$src" "$dst"
-  find "$dst" -name "__pycache__" -type d -exec rm -rf {} + 2>/dev/null || true
-  find "$dst" -name ".DS_Store" -delete 2>/dev/null || true
+  stage="$(mktemp -d "${dst}.stage.XXXXXX")"
+  cp -R "$src/." "$stage/"
+  find "$stage" -name "__pycache__" -type d -prune -exec rm -rf {} +
+  find "$stage" -name ".DS_Store" -delete
+  if [[ -e "$dst" || -L "$dst" ]]; then
+    mkdir -p "$HOME/.local/share/$PLUGIN_NAME/backups"
+    backup="$(mktemp -d "$HOME/.local/share/$PLUGIN_NAME/backups/previous.XXXXXX")"
+    mv "$dst" "$backup/$PLUGIN_NAME"
+    echo "Previous copy preserved at $backup/$PLUGIN_NAME"
+  fi
+  if ! mv "$stage" "$dst"; then
+    if [[ -n "${backup:-}" ]]; then mv "$backup/$PLUGIN_NAME" "$dst"; fi
+    return 1
+  fi
 }
 
 install_claude_plugin() {
   if command -v claude >/dev/null 2>&1; then
     echo "[Claude Code] Adding local marketplace: ${REPO_DIR}"
-    claude plugin marketplace add "${REPO_DIR}" || true
+    claude plugin marketplace add "${REPO_DIR}" || echo "[Claude Code] Reusing an existing marketplace if available." >&2
     echo "[Claude Code] Installing ${PLUGIN_NAME}@${MARKETPLACE_NAME}"
     claude plugin install "${PLUGIN_NAME}@${MARKETPLACE_NAME}"
   else
@@ -66,7 +77,8 @@ install_codex_plugin() {
       echo "[Codex] Installed plugin ${PLUGIN_NAME}@${MARKETPLACE_NAME}"
       return 0
     fi
-    echo "[Codex] CLI plugin install unavailable in this version; falling back to standalone skill copy (~/.agents/skills/${PLUGIN_NAME})"
+    echo "[Codex] Plugin install failed. Check the marketplace or explicitly use --codex-skill." >&2
+    return 1
   else
     echo "[Codex] 'codex' CLI not found; falling back to standalone skill copy (~/.agents/skills/${PLUGIN_NAME})"
   fi

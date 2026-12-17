@@ -246,6 +246,87 @@ class PresentationTests(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             run_script("check_jp_deck", file)
 
+    def test_waiver_and_direct_validation(self):
+        root = self.path
+        review.approve(root, "direction", "個人の観察")
+        with self.assertRaises(ValueError):
+            review.skip(root, "sample", "out of order")
+        with self.assertRaises(ValueError):
+            review.skip(root, "palette", " ")
+        status = json.loads(run_script("review", root, "skip", "palette", "use the supplied reference"))
+        self.assertEqual(status["next"], "sample")
+        self.assertEqual(len(status["confirmed"]), 1)
+        self.assertEqual(status["skipped"][0]["step"], "palette")
+        review.skip(root, "sample", "requested direct production")
+        with self.assertRaisesRegex(ValueError, "P02"):
+            review.save(demo(6), root, "bad.pptx", "final")
+        review.save(complete(), root, "direct.pptx", "final")
+        self.assertTrue((root / "direct.pptx").is_file())
+
+    def test_multiple_clicks_and_talk_duration(self):
+        deck = complete()
+        sl = deck.slides[2]
+        a = shape(sl, "Body")
+        b = jp.add_textbox(sl, 4, 11, 20, 2, [{"runs": [("現地での観察", 22)]}])
+        jp.add_click_animation(sl, a)
+        jp.add_click_animation(sl, b, "appear")
+        with self.assertRaises(ValueError):
+            jp.add_click_animation(sl, a)
+        with self.assertRaises(ValueError):
+            jp.add_click_animation(deck.slides[3], b)
+        path = self.path / "two.pptx"
+        jp.add_notes(sl, "観察しました。\n【出典】" + "資料" * 500)
+        deck.save(path)
+        sl = Presentation(path).slides[2]
+        nodes = sl._element.xpath("./p:timing//p:cTn")
+        ids = [n.get("id") for n in nodes]
+        self.assertEqual(len(set(ids)), len(ids))
+        self.assertEqual(
+            sl._element.xpath("./p:timing/p:bldLst/*/@spid"), [str(a.shape_id), str(b.shape_id)]
+        )
+        self.assertEqual(qa.spoken_text(sl), "観察しました。")
+        log = run_script("check_jp_deck", path, "--minutes", "0.01", "--cpm", "300")
+        self.assertIn("点击效果 2 P03 P03", log)
+        self.assertIn("建议缩短讲稿", log)
+        with self.assertRaises(subprocess.CalledProcessError):
+            run_script("check_jp_deck", path, "--minutes", "nan")
+
+    def test_preview_preserves_unrelated_images(self):
+        dest = self.path / "スライド 预览"
+        dest.mkdir()
+        example = self.path / "資料.pptx"
+        complete().save(example)
+        photo = dest / "photo.png"
+        Image.new("RGB", (32, 32), "green").save(photo)
+        data = photo.read_bytes()
+        log = run_script("render_pptx_pil", example, dest, dest / "all.png")
+        self.assertEqual(log.count("warns=NONE"), 6)
+        self.assertEqual(photo.read_bytes(), data)
+        self.assertEqual(len(list(dest.glob("s*.png"))), 6)
+        self.assertIn("总提示数：0", run_script("check_jp_deck", example, dest))
+        with self.assertRaises(subprocess.CalledProcessError):
+            run_script("render_pptx_pil", example, dest, dest / "s01.png")
+
+    def test_host_manifests_and_portable_skill(self):
+        plugin = json.loads((PLUGIN / "plugin.json").read_text(encoding="utf-8"))
+        self.assertRegex(plugin["version"], r"^\d+\.\d+\.\d+\+\d{8}$")
+        for host, target in [
+            (".claude-plugin", ".claude-plugin"),
+            (".agents/plugins", ".codex-plugin"),
+        ]:
+            manifest = json.loads((PLUGIN / target / "plugin.json").read_text(encoding="utf-8"))
+            entry = json.loads((ROOT / host / "marketplace.json").read_text(encoding="utf-8"))[
+                "plugins"
+            ][0]
+            source = entry["source"]
+            path = source["path"] if isinstance(source, dict) else source
+            self.assertEqual((ROOT / path).resolve(), PLUGIN.resolve())
+            self.assertEqual(manifest["name"], plugin["name"])
+            self.assertEqual(entry["name"], plugin["name"])
+            self.assertTrue(
+                (PLUGIN / manifest.get("skills", "skills") / entry["name"] / "SKILL.md").is_file()
+            )
+
     def test_image_balance(self):
         path = self.path / "layout.png"
         for x, word in [(90, "右侧"), (590, "左侧"), (340, "")]:
@@ -296,13 +377,13 @@ class PresentationTests(unittest.TestCase):
         jp.add_header(s1, "課題の整理", 1, pal)
         jp.add_rect(s1, 2.2, 5.0, 0.16, 4.5, fill=pal["accent"], name="AccentBar1")
         for i in range(3):
-            jp.add_rect(s1, 2.2 + i * 9.8, 5.0, 9.0, 6.0, fill=pal["tint"], name=f"Card_{i+1}")
+            jp.add_rect(s1, 2.2 + i * 9.8, 5.0, 9.0, 6.0, fill=pal["tint"], name=f"Card_{i + 1}")
         jp.add_notes(s1, "テスト用のノートです。")
         # 2. Connected 4-node process diagram with arrows -> NOT flagged as static card grid
         s2 = deck.slides.add_slide(deck.slide_layouts[6])
         jp.add_header(s2, "調査ルート", 2, pal)
         for i in range(4):
-            jp.add_rect(s2, 2.2 + i * 7.4, 5.0, 6.4, 4.5, fill=pal["tint"], name=f"Node_{i+1}")
+            jp.add_rect(s2, 2.2 + i * 7.4, 5.0, 6.4, 4.5, fill=pal["tint"], name=f"Node_{i + 1}")
             if i < 3:
                 jp.add_line(s2, 8.8 + i * 7.4, 7.25, 9.4 + i * 7.4, 7.25, color=pal["main"])
         jp.add_notes(s2, "ルート図の説明です。")

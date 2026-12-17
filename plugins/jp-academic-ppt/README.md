@@ -1,12 +1,26 @@
-# JP Academic PPT 1.2.1
+# JP Academic PPT v1.3 · 2026-12-17
 
-用于日本高校课堂、ゼミ及研究发表。入口为 [SKILL.md](skills/jp-academic-ppt/SKILL.md)。完整制作先读原始材料，依次确认制作方向、配色和三页样稿，再生成可编辑的 PowerPoint 并检查。仅修改局部或检查已有文件时按需处理。
+日本大学课堂、实地调查、ゼミ、文献阅读和提案发表共用的 PowerPoint 插件。以用户的原始材料为准，保留个人经历、日语表达及课程规定。用日语备注说明每页内容，把观察和推测分开。CF-R 和学术写作可选，缺少时按插件内的独立流程完成。
 
-完整稿固定为表紙 → 第 2 页目次（3～5 项）→ 正文 → まとめ → 末页参考文献。交互保存和独立质检都检查此结构。
+## 安装与使用
 
-- [材料与协作](skills/jp-academic-ppt/references/creative-brief.md)介绍 CF-R 精读、学术写作与逐步确认。可独立使用。
-- [视觉方向](skills/jp-academic-ppt/references/style-profiles.md)用于对照用户的要求和参考稿。
-- [配色](skills/jp-academic-ppt/references/palettes.md)包含 18 套色板、四套推荐预览、自定义与参考取色。
-- [学术规范](skills/jp-academic-ppt/references/jp-academic-standards.md)和[版式检查](skills/jp-academic-ppt/references/layout-and-anti-slop.md)用于制作和复核。
+Claude Code 可从仓库安装。
 
-使用 Python 3、python-pptx 和 Pillow。配色预览只需 Pillow。准备日文与中文字体后，在技能目录运行配色、渲染及检查脚本。
+```text
+/plugin install jp-academic-ppt --marketplace pipi242526/jp-academic-ppt
+```
+
+Codex 可使用以下命令。
+
+```bash
+codex plugin marketplace add https://github.com/pipi242526/jp-academic-ppt
+codex plugin add jp-academic-ppt@jp-academic-ppt-marketplace
+```
+
+Antigravity 使用本目录的 plugin.json。其他支持 Agent Skills 的工具可单独复制完整的 skills/jp-academic-ppt 目录。各工具均从 [SKILL.md](skills/jp-academic-ppt/SKILL.md) 读取流程。成稿需要 Python 3.10+、python-pptx、Pillow 和日文字体。
+
+1. 按[发表类型](skills/jp-academic-ppt/references/presentation-types.md)确认目录、内容和视觉方向。
+2. 使用同一内容比较 18 套配色，确认后预览三页实际样稿。
+3. 生成整稿，保留第 2 页目录、倒数第二页总结、末页文献。核对[图表与证据](skills/jp-academic-ppt/references/academic-evidence.md)、[讲稿和问答](skills/jp-academic-ppt/references/delivery-and-qa.md)，检查每页实图。
+
+建议请求「把现场观察笔记整理成 10 页日语发表，时限 6 分钟含 1 分钟问答。保留我的亲身经历，先给我看日语目录和重点。」

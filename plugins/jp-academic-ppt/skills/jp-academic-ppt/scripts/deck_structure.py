@@ -98,6 +98,12 @@ def _page_issues(slide, items, total):
     return []
 
 
+def spoken_text(slide):
+    """Ignore metadata and source notes when counting the actual talk."""
+    frame = slide.notes_slide.notes_text_frame if slide.has_notes_slide else None
+    return frame.text.partition("【出典】")[0].strip() if frame is not None else ""
+
+
 def structural_issues(prs, *, sample=False):
     """Samples are selections of three pages, never a short final deck."""
     slides = list(prs.slides)
@@ -107,8 +113,7 @@ def structural_issues(prs, *, sample=False):
         return ["完整稿须含封面、第2页目录、正文、总结及末页文献"]
     problems = []
     for i, slide in enumerate(slides, 1):
-        notes = slide.notes_slide.notes_text_frame if slide.has_notes_slide else None
-        if not notes or not notes.text.split("【出典】")[0].strip():
+        if not spoken_text(slide):
             problems.append(f"P{i:02d} 缺少日语讲稿")
     if sample:
         return problems
@@ -149,7 +154,7 @@ def structural_issues(prs, *, sample=False):
         problems.append("倒数第二页须有总结标题和结论内容")
     heading, body = _parts(prs, slides[-1])
     if heading.removesuffix("リスト").removesuffix("一覧") not in REFERENCES or not any(body):
-        problems.append("末页须有文献标题和实际条目，无来源时按课程要求明记「なし」")
+        problems.append("末页须有文献标题和实际条目，无来源时明记「なし」")
     return problems
 
 

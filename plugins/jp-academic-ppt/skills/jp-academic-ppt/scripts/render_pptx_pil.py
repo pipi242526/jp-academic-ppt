@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-render_pptx_pil.py — Fast, zero-dependency, pixel-accurate PPTX -> PNG + Overview Sheet renderer
+render_pptx_pil.py — Static PPTX -> PNG + Overview Sheet renderer
 using python-pptx + Pillow + real Microsoft PowerPoint Meiryo fonts (meiryo.ttc / meiryob.ttc).
 Supports: rectangles, freeform polygons, solid/dashed connectors, tables with per-side borders,
 embedded pictures (with crop), multi-run mixed-size/mixed-color wrapped CJK text, vertical anchor, hanging indent.
@@ -10,54 +10,15 @@ Usage:
     <input.pptx> <preview_dir> <overview_sheet.png>
 """
 import io, os, sys, math
-from PIL import Image, ImageDraw, ImageFont
+from pathlib import Path
+from PIL import Image, ImageDraw
+from preview_fonts import get_font
 from pptx import Presentation
 from pptx.util import Emu
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
 from pptx.enum.dml import MSO_LINE_DASH_STYLE
 from pptx.oxml.ns import qn
-
-def _pick_font(candidates):
-    for p in candidates:
-        if p and os.path.exists(p):
-            return p
-    return None
-
-
-FONT_REG = _pick_font([
-    "/Applications/Microsoft PowerPoint.app/Contents/Resources/DFonts/meiryo.ttc",
-    "C:/Windows/Fonts/meiryo.ttc",
-    "C:/Windows/Fonts/YuGothR.ttc",
-    "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc",
-    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-    "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
-    "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
-    "/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf",
-])
-FONT_BLD = _pick_font([
-    "/Applications/Microsoft PowerPoint.app/Contents/Resources/DFonts/meiryob.ttc",
-    "C:/Windows/Fonts/meiryob.ttc",
-    "C:/Windows/Fonts/YuGothB.ttc",
-    "/System/Library/Fonts/ヒラギノ角ゴシック W6.ttc",
-    "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
-    "/usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc",
-    "/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc",
-]) or FONT_REG
-
-_FONT_CACHE = {}
-
-
-def get_font(size_px: int, bold: bool = False):
-    key = (max(8, int(round(size_px))), bool(bold))
-    if key not in _FONT_CACHE:
-        path = FONT_BLD if bold else FONT_REG
-        try:
-            _FONT_CACHE[key] = ImageFont.truetype(path, key[0]) if path else ImageFont.load_default()
-        except Exception:
-            _FONT_CACHE[key] = ImageFont.load_default()
-    return _FONT_CACHE[key]
-
 
 def hex_to_rgb(h: str):
     h = h.strip().lstrip("#")
@@ -270,18 +231,28 @@ def get_cell_border(tcPr, side):
 
 
 def render_deck(pptx_path: str, out_dir: str, sheet_path: str):
-    os.makedirs(out_dir, exist_ok=True)
-    for old in os.listdir(out_dir):
-        if old.endswith(".png"):
-            os.remove(os.path.join(out_dir, old))
-
     prs = Presentation(pptx_path)
+    count = len(prs.slides)
+    if not count:
+        raise ValueError("Cannot preview an empty deck")
+    sheet_file = Path(sheet_path).resolve()
+    if sheet_file.suffix.lower() != ".png" or any(
+        sheet_file == (Path(out_dir) / f"s{i:02d}.png").resolve() for i in range(1, count + 1)
+    ):
+        raise ValueError("Use a separate .png file for the overview")
+    os.makedirs(out_dir, exist_ok=True)
     W_PX, H_PX = 1920, 1080
     sx = W_PX / float(prs.slide_width)
     sy = H_PX / float(prs.slide_height)
     pt_to_px = sy * 12700.0
 
-    slide_imgs = []
+    cols, rows = 2, math.ceil(count / 2)
+    tw, th, pad, label_h = 960, 540, 28, 36
+    sheet_w = cols * tw + (cols + 1) * pad
+    sheet_h = rows * (th + label_h) + (rows + 1) * pad
+    sheet = Image.new("RGB", (sheet_w, sheet_h), (235, 238, 240))
+    sdraw = ImageDraw.Draw(sheet)
+    lfont = get_font(22, bold=True)
     for idx, slide in enumerate(prs.slides, 1):
         bg_col = (255, 255, 255)
         try:
@@ -545,23 +516,15 @@ def render_deck(pptx_path: str, out_dir: str, sheet_path: str):
 
         out_png = os.path.join(out_dir, f"s{idx:02d}.png")
         img.save(out_png)
-        slide_imgs.append(img)
-        print(f"RENDERED P{idx:02d}: {out_png}  warns={warns if warns else 'NONE'}")
-
-    cols, rows = 2, math.ceil(len(slide_imgs) / 2)
-    tw, th, pad, label_h = 960, 540, 28, 36
-    sheet_w = cols * tw + (cols + 1) * pad
-    sheet_h = rows * (th + label_h) + (rows + 1) * pad
-    sheet = Image.new("RGB", (sheet_w, sheet_h), (235, 238, 240))
-    sdraw = ImageDraw.Draw(sheet)
-    lfont = get_font(22, bold=True)
-    for i, simg in enumerate(slide_imgs):
+        i = idx - 1
         r, c = divmod(i, cols)
         px = pad + c * (tw + pad)
         py = pad + r * (th + label_h + pad)
-        sheet.paste(simg.resize((tw, th), Image.Resampling.LANCZOS), (px, py))
+        sheet.paste(img.resize((tw, th), Image.Resampling.LANCZOS), (px, py))
         sdraw.rectangle([px, py, px + tw, py + th], outline=(185, 192, 198), width=2)
         sdraw.text((px + 4, py + th + 6), f"Slide {i+1:02d}", font=lfont, fill=(45, 55, 65))
+        print(f"RENDERED P{idx:02d}: {out_png}  warns={warns if warns else 'NONE'}")
+
     os.makedirs(os.path.dirname(os.path.abspath(sheet_path)), exist_ok=True)
     sheet.save(sheet_path)
     print(f"SAVED OVERVIEW SHEET: {sheet_path} ({sheet_w}x{sheet_h})")

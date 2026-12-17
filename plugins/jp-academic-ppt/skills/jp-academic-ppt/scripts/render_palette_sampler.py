@@ -3,74 +3,15 @@
 import argparse
 from collections import Counter
 import json
-import os
 from pathlib import Path
 import re
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile, BadZipFile
 
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageOps
+from preview_fonts import FONT_BLD, FONT_REG, FONT_ZH, load_font as _load_font
 
 CATALOG = json.loads(Path(__file__).with_name("palettes.json").read_text(encoding="utf-8"))
-
-
-def _pick_font(candidates):
-    for p in candidates:
-        if p and os.path.exists(p):
-            return p
-    return None
-
-
-FONT_REG = _pick_font(
-    [
-        "/Applications/Microsoft PowerPoint.app/Contents/Resources/DFonts/meiryo.ttc",
-        "C:/Windows/Fonts/meiryo.ttc",
-        "C:/Windows/Fonts/YuGothR.ttc",
-        "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc",
-        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
-        "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
-        "/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf",
-    ]
-)
-FONT_BLD = (
-    _pick_font(
-        [
-            "/Applications/Microsoft PowerPoint.app/Contents/Resources/DFonts/meiryob.ttc",
-            "C:/Windows/Fonts/meiryob.ttc",
-            "C:/Windows/Fonts/YuGothB.ttc",
-            "/System/Library/Fonts/ヒラギノ角ゴシック W6.ttc",
-            "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
-            "/usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc",
-            "/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc",
-        ]
-    )
-    or FONT_REG
-)
-FONT_ZH = (
-    _pick_font(
-        [
-            "/System/Library/Fonts/Hiragino Sans GB.ttc",
-            "C:/Windows/Fonts/msyh.ttc",
-            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-            "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
-            "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
-        ]
-    )
-    or FONT_REG
-)
-
-
-def _load_font(path, size, index=0):
-    if not path:
-        return ImageFont.load_default()
-    try:
-        return ImageFont.truetype(path, size, index=index)
-    except Exception:
-        try:
-            return ImageFont.truetype(path, size)
-        except Exception:
-            return ImageFont.load_default()
 
 
 def rgb(h):

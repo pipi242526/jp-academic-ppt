@@ -43,11 +43,14 @@ def _sample(path):
     from pptx.exc import PackageNotFoundError
 
     try:
-        count = len(Presentation(str(path)).slides)
+        prs = Presentation(str(path))
     except (BadZipFile, PackageNotFoundError, KeyError) as exc:
         raise ValueError("Cannot open the sample deck") from exc
-    if path.suffix.lower() != ".pptx" or count != 3:
+    if path.suffix.lower() != ".pptx" or len(prs.slides) != 3:
         raise ValueError("The sample must contain three slides")
+    from deck_structure import require_structure
+
+    require_structure(prs, sample=True)
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
@@ -72,12 +75,19 @@ def approve(project, step, decision, deck=None):
     _write(project, entries + [entry])
 
 
+def skip(project, step, reason):
+    """Record an explicit user waiver separately from actual approvals."""
+    if step not in STEPS or next_step(project) != step or not reason.strip():
+        raise ValueError("Supply the current step and the user instruction to skip it")
+    _write(project, history(project) + [dict(step=step, skipped=reason.strip())])
+
+
 def check(project, stage):
     if stage not in ("sample", "final") or next_step(project) != stage:
         raise ValueError("Expected " + next_step(project))
     if stage == "final":
         record = history(project)[-1]
-        if record["sha256"] != _sample(Path(project) / record["file"]):
+        if not record.get("skipped") and record["sha256"] != _sample(Path(project) / record["file"]):
             raise ValueError("Sample changed. Reopen sample review.")
 
 
@@ -103,6 +113,9 @@ def main():
     cmd.add_parser("status")
     cmd.add_parser("revise").add_argument("step", choices=STEPS)
     cmd.add_parser("check").add_argument("step", choices=("sample", "final"))
+    waive = cmd.add_parser("skip")
+    waive.add_argument("step", choices=STEPS)
+    waive.add_argument("reason")
     confirm = cmd.add_parser("approve")
     confirm.add_argument("step", choices=STEPS)
     confirm.add_argument("decision")
@@ -111,15 +124,19 @@ def main():
     try:
         if args.cmd == "revise":
             revise(args.project, args.step)
+        elif args.cmd == "skip":
+            skip(args.project, args.step, args.reason)
         elif args.cmd == "approve":
             approve(args.project, args.step, args.decision, args.deck)
         elif args.cmd == "check":
             check(args.project, args.step)
-        print(
-            json.dumps(
-                dict(next=next_step(args.project), confirmed=history(args.project)), ensure_ascii=False
-            )
+        entries = history(args.project)
+        result = dict(
+            next=next_step(args.project),
+            confirmed=[r for r in entries if "skipped" not in r],
+            skipped=[r for r in entries if "skipped" in r],
         )
+        print(json.dumps(result, ensure_ascii=False))
     except (ValueError, OSError) as e:
         ap.error(str(e))
 

@@ -6,8 +6,9 @@
   "plugins": [
     {
       "name": "jp-academic-ppt",
-      "description": "日本大学课堂、ゼミ与研究发表用 PowerPoint 制作及质检。支持 CF-R 和学术写作协作，18 套配色、三页样稿确认与左右留白检查。",
+      "description": "日本大学课堂、实地调查、ゼミ及研究发表 PPTX。独立运行，可衔接 CF-R 和学术写作。支持三步确认、18 套配色、日语讲稿及结构和版式检查。",
       "source": "./plugins/jp-academic-ppt"
     }
-  ]
+  ],
+  "description": "日本大学课堂、ゼミ与研究发表的 PowerPoint 制作与质检工具。"
 }

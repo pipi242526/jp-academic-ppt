@@ -1,24 +1,8 @@
-# -*- coding: utf-8 -*-
-"""
-check_jp_deck.py — Automated QA scanner for Japanese academic PPTX decks.
-
-Checks:
-1. Out-of-bounds shapes
-2. Banned AI-slop shapes (ROUNDED_RECTANGLE, decorative left-accent vertical bars, static >=3 equal card grids)
-3. Font uniformity, XML East-Asian font locking (theme + slides + charts), lang='ja-JP', minimum font size
-4. Raw \\n inside <a:t> (must use <a:br/> so PowerPoint never injects space_after mid-paragraph)
-5. Chart data-label collision check (clustered column bar width & overlap vs formatted label width)
-6. Banned placeholders / typos / AI-slop clichés / 「ご清聴ありがとう」 slide
-7. Vertical balance (top-gap vs bottom-gap inside content stage -> catches '上重下空')
-8. Healthy whitespace ratio (>=35% clean open space on non-full-diagram slides)
-9. Review horizontal imbalance and repeated body layouts
-10. Validate the presentation structure, including the agenda on slide 2
-
-Usage:
-  uv run --offline --with python-pptx --with pillow python3 check_jp_deck.py <deck.pptx> [preview_dir] [--sample]
-"""
+"""Inspect deck structure, fonts, native objects, page balance and optional speech timing."""
+import math
+from PIL import Image
 import argparse, os, re, glob, zipfile
-from deck_structure import structural_issues
+from deck_structure import spoken_text, structural_issues
 import xml.etree.ElementTree as ET
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE, MSO_SHAPE
@@ -42,31 +26,33 @@ def walk(shapes):
             yield s
 
 
-def vertical_balance(png_path):
-    """Measure top-margin vs bottom-margin inside effective content stage (14.5%..90% height)."""
-    from PIL import Image
-    im = Image.open(png_path).convert('L')
-    W, H = im.size
-    y0, y1 = int(H * 0.145), int(H * 0.90)
-    crop = im.crop((int(W * 0.04), y0, int(W * 0.96), y1))
+def _gray(source):
+    if isinstance(source, Image.Image):
+        return source if source.mode == "L" else source.convert("L")
+    with Image.open(source) as image:
+        return image.convert("L")
+
+
+def vertical_balance(source):
+    """Preserve the sampling grid while doing pixel work in Pillow."""
+    im = _gray(source)
+    w, h = im.size
+    crop = im.crop((int(w * .04), int(h * .145), int(w * .96), int(h * .90)))
     cw, ch = crop.size
-    px = crop.load()
-    non_white_rows = [y for y in range(ch) if any(px[x, y] < 240 for x in range(0, cw, 3))]
-    if not non_white_rows:
+    pixels = crop.tobytes()
+    rows = [y for y in range(ch) if min(pixels[y*cw:(y+1)*cw:3]) < 240]
+    if not rows:
         return 0.0, 0.0, 1.0
-    top_gap = non_white_rows[0] / ch
-    bot_gap = (ch - 1 - non_white_rows[-1]) / ch
-    light = sum(1 for y in range(0, ch, 2) for x in range(0, cw, 2) if px[x, y] >= 242)
-    ws = light / (((ch + 1) // 2) * ((cw + 1) // 2))
-    return top_gap, bot_gap, ws
+    sample = b"".join(pixels[y*cw:(y+1)*cw:2] for y in range(0, ch, 2))
+    light = len(sample.translate(None, bytes(range(242))))
+    return rows[0]/ch, (ch - 1 - rows[-1])/ch, light/len(sample)
 
 
-def horizontal_balance(png_path):
+def horizontal_balance(source):
     """Estimate visible ink, excluding the header, footer and normal side margins."""
-    from PIL import Image
-    with Image.open(png_path) as im:
-        w, h = im.size
-        body = im.convert("L").crop((round(w*.065), round(h*.155), round(w*.935), round(h*.875)))
+    im = _gray(source)
+    w, h = im.size
+    body = im.crop((round(w*.065), round(h*.155), round(w*.935), round(h*.875)))
     # Ignore very pale paper, gridlines and faint rules. Measure ink, not textbox widths.
     mask = body.resize((240,120)).point(lambda v: max(0,215-v))
     columns = mask.resize((240,1), getattr(Image, "Resampling", Image).BOX).tobytes()
@@ -172,7 +158,13 @@ def main():
     parser.add_argument("pptx_path")
     parser.add_argument("png_dir", nargs="?")
     parser.add_argument("--sample", action="store_true", help="Inspect only a three-slide preview")
+    parser.add_argument("--minutes", type=float, help="Net speaking time, excluding questions and pauses")
+    parser.add_argument("--cpm", type=float, default=300, help="Estimated spoken Japanese characters per minute")
     args = parser.parse_args()
+    if any(not math.isfinite(v) or v <= 0 for v in (args.minutes, args.cpm) if v is not None):
+        parser.error("Use positive finite minutes and characters per minute")
+    if args.sample and args.minutes is not None:
+        parser.error("Estimate duration on a full deck only")
     pptx_path, png_dir = args.pptx_path, args.png_dir
     prs = Presentation(pptx_path)
     W, H = prs.slide_width, prs.slide_height
@@ -211,9 +203,11 @@ def main():
                     total_issues += 1
 
     previous = None
-    repeat = review_count = 0
+    repeat = review_count = spoken = 0
+    tables, charts, clicks = [], [], []
     for idx, slide in enumerate(prs.slides, 1):
         review = []
+        clicks.extend([idx] * len(slide._element.xpath("./p:timing//p:cTn[@nodeType='clickEffect']")))
         layout = body_layout(slide, W, H)
         repeat = repeat + 1 if layout and layout == previous else 1
         previous = layout
@@ -238,6 +232,7 @@ def main():
 
             # Chart-specific OOXML font & data-label collision audit
             if getattr(s, "has_chart", False) and s.has_chart:
+                charts.append(idx)
                 cs = s.chart._chartSpace
                 bad_chart_ea = [
                     d for d in cs.findall(f".//{qn('a:defRPr')}")
@@ -280,6 +275,7 @@ def main():
             if s.has_text_frame:
                 tfs.append((s.text_frame, s.name))
             if getattr(s, 'has_table', False) and s.has_table:
+                tables.append(idx)
                 for row in s.table.rows:
                     for cell in row.cells:
                         tfs.append((cell.text_frame, s.name))
@@ -306,7 +302,7 @@ def main():
                                 is_photo_credit = ("PhotoCredit" in sname or "ImgCredit" in sname)
                                 if not is_photo_credit:
                                     min_pt = min(min_pt, pt)
-                                min_allowed = 8.0 if is_photo_credit else 13.0
+                                min_allowed = 8.5 if is_photo_credit else 13.0
                                 if pt < min_allowed:
                                     issues.append(f"字号过小({pt}pt)：{sname}")
                 for pat, msg in BANNED_TEXT:
@@ -322,18 +318,20 @@ def main():
         if card_n >= 3:
             review.append(f"疑似模板化等宽卡片阵列（{card_n}张），建议改用开放式无框排布")
 
-        notes_len = len(slide.notes_slide.notes_text_frame.text.strip()) if slide.has_notes_slide else 0
+        notes_len = len("".join(spoken_text(slide).split()))
+        spoken += notes_len
 
         ws_str = ""
         if idx <= len(pngs) and os.path.isfile(pngs[idx-1]):
-            tg, bg, ws = vertical_balance(pngs[idx - 1])
+            gray = _gray(pngs[idx - 1])
+            tg, bg, ws = vertical_balance(gray)
             ws_str = f"  上空:{tg*100:2.0f}% 下空:{bg*100:2.0f}% 留白:{ws*100:.0f}%"
             if idx > 1 and bg > 0.28 and bg > tg * 2.0 + 0.08:
                 issues.append(f"上重下空（上{tg*100:.0f}% vs 下{bg*100:.0f}%，应垂直居中或放大字号）")
             if ws < 0.35:
-                issues.append(f"版面偏挤（留白率仅 {ws*100:.0f}%）")
+                review.append(f"检查图片占比与留白（留白率仅 {ws*100:.0f}%）")
 
-            stats = horizontal_balance(pngs[idx-1])
+            stats = horizontal_balance(gray)
             if stats:
                 left, right, center = stats
                 ws_str += f" 左空:{left:.0%} 右空:{right:.0%}"
@@ -352,6 +350,13 @@ def main():
         if review:
             review_count += len(review)
             print(f"  P{idx:02d} 目视复核 | " + " | ".join(review))
+    for label, pages in (("原生表格", tables), ("原生图表", charts), ("点击效果", clicks)):
+        locations = " ".join(f"P{i:02d}" for i in pages)
+        print(f"{label} {len(pages)} {locations}".rstrip())
+    if args.minutes is not None:
+        duration = spoken / args.cpm
+        status = "建议缩短讲稿" if duration > args.minutes else "请用试讲核对"
+        print(f"讲稿估时 {duration:.2f} 分钟（{spoken} 字 / {args.cpm:g} 字每分），净时限 {args.minutes:g} 分钟，{status}")
     print(f"\n总提示数：{total_issues}（另有 {review_count} 项版式建议需目视复核）")
     return 1 if total_issues else 0
 
