@@ -2,7 +2,7 @@
 
 <img src="./plugins/jp-academic-ppt/assets/logo.png" alt="jp-academic-ppt icon" width="128" height="128" />
 
-# JP Academic PPT v1.3.1 · 2026-12-17
+# JP Academic PPT v1.3.2 · 2026-12-17
 
 **日本大学课堂、实地调查与研究发表的原生 PowerPoint 制作和质检**
 
@@ -12,8 +12,10 @@ Claude Code · Codex · Antigravity · Agent Skills
 
 ## 这一版的变化
 
-三个插件清单共用版本 `1.3.1+20261217`。后续更新同时递增版本并在末尾附发布日期。各工具读取同一个 [SKILL.md](plugins/jp-academic-ppt/skills/jp-academic-ppt/SKILL.md)，独立安装也能工作。
+三个插件清单共用版本 `1.3.2+20261217`。后续更新同时递增版本并在末尾附发布日期。各工具读取同一个 [SKILL.md](plugins/jp-academic-ppt/skills/jp-academic-ppt/SKILL.md)，独立安装也能工作。
 
+- 整稿默认在正文插入与论点相关的真实照片和原生可编辑表格。仅在用户明确取消相应项目时豁免。没有数量数据时用有依据的文字对照表。
+- 「目次」只列编号与标题，保留右下角页码。个人观察无需反复标注自己的原稿。外部图片、数据和引文按需署名。
 - 论文、研究报告、实地调查默认使用 [CF-R](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/cf-r.md) 和[学术写作](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/academic-writing.md)。分别优先复用已启用的能力，缺项使用内置方法。无额外技能安装，无需全局配置。只改版式时跳过。详见[调用顺序](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/creative-brief.md)。
 - 增加[原文与成品复核](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/source-review.md)。可重用同一版材料的证据定位，按需检查 DOCX 或纯文本与 PPTX 的对应短语、版本、漏页和新增量值。语义、引用归属和图像另行检查。
 - 按[五种发表类型](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/presentation-types.md)规划正文，按需查阅[七校公开教材](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/university-guidelines.md)。
@@ -25,7 +27,7 @@ Claude Code · Codex · Antigravity · Agent Skills
 
 ### 1. 四种页型示例（节选）
 
-> 纯白极简封面 · 垂直居中大数页（反上重下空）· 防重叠原生 Excel 柱状图 · 日式三线表（表上/图下/左下出典/右下纯页码）
+> 纯白极简封面 · 垂直居中大数页（反上重下空）· 防重叠原生 Excel 柱状图 · 日式三线表（表上/图下/按需标注出典/右下纯页码）
 
 ![Four slide types](./docs/sample-slides-preview.png)
 
@@ -116,7 +118,7 @@ python3 -m pip install "python-pptx>=1.0" "pillow>=10"
 
 整稿固定为 **表紙 → 第 2 页独立目次（3～5 项）→ 正文 → まとめ → 末页参考文献**。短发表也保留目录。三页样稿仅用于审阅版式。[高校教材与具体约定](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/jp-academic-standards.md)。
 
-1. **确认方向**。列出目录及对应页段。阅读原始材料，提出内容取舍、视觉建议和需要调整的细节，等待用户回应。
+1. **确认方向**。规划章节、照片和表格位置，页段仅用于制作。阅读原始材料，提出内容取舍、视觉建议和需要调整的细节，等待用户回应。
 2. **确认配色**。给出 4 套推荐和 18 套总览，也支持重新推荐、照片取色、参考稿取色和自定义颜色。
 3. **确认样稿**。先交封面、代表性图文页和证据页。用户要求调整时修改样稿，确认后再制作全稿。
 4. **制作**。编写逐页文稿，基于通过的样稿生成原生可编辑的 `.pptx`。
@@ -132,6 +134,8 @@ python3 -m pip install "python-pptx>=1.0" "pillow>=10"
 python3 scripts/render_pptx_pil.py "$deck" "$preview" "$overview"
 python3 scripts/check_jp_deck.py "$deck" "$preview" --minutes 8 --cpm 300
 ```
+
+默认用 `add_photo` 标记正文照片。核对旧稿时，若实拍图缺少 `Photo_` 或「写真」标记，先核实图片内容。仅在用户明确要求去掉相应元素时使用 `--no-photo` 或 `--no-table`，与保存参数保持一致。详见[素材规则](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/academic-evidence.md)。
 
 ### 常用请求
 
@@ -151,7 +155,8 @@ python3 scripts/check_jp_deck.py "$deck" "$preview" --minutes 8 --cpm 300
 
 | 检测项 | 检查范围 |
 | :--- | :--- |
-| **发表结构** | 封面标题、第 2 页目录标题及 3～5 个不同条目、原生目录页码范围及顺序、倒数第二页总结、末页文献。讲稿和目录与正文的对应关系另作人工复核 |
+| **发表结构** | 封面标题、第 2 页目录标题及 3～5 个不同条目、目录无右侧页段、倒数第二页总结、末页文献。讲稿和目录与正文的对应关系另作人工复核 |
+| **图表与出典** | 核对正文内有标记的嵌入照片及有内容的原生表格，拦截多余的本人原稿自引。照片内容、授权和外部出处需人工核实 |
 | **主题字体锁定** | 检查主题东亚字体缺失和日中字体配置中的部分回退字体 |
 | **图表东亚字体** | 检查所有 `ppt/charts/chart*.xml` 的 `<a:defRPr>` 是否漏写 `a:ea`（防止纯汉字图例变宋体） |
 | **柱图标签防重叠** | 结合 `gapWidth`、`overlap`、柱宽与格式化文本宽度，提前拦截双柱标签互撞或撞柱 |

@@ -40,7 +40,7 @@ def demo(pages):
     return deck
 
 
-def complete():
+def complete(photo=True, table=True):
     deck = jp.init_presentation()
     pal = jp.get_palette("08")
     jp.add_cover(deck, ["駅前の人の流れ"], ["地域研究ゼミ"], pal, "駅前の様子について報告します。")
@@ -64,6 +64,15 @@ def complete():
         jp.add_header(slide, title, i, pal)
         jp.add_textbox(slide, 4, 8.5, 26, 2, [{"runs": [(message, 24)]}], name="Body")
         jp.add_notes(slide, message + "。")
+    if photo:
+        with TemporaryDirectory() as temp:
+            fixture = Path(temp) / "image.png"
+            Image.new("RGB", (320, 160), "#456457").save(fixture)
+            jp.add_photo(deck.slides[2], fixture, 11, 10.4, 11, 5.1, "Example", "Test fixture", pal)
+    if table:
+        jp.add_three_line_table(
+            deck.slides[3], 5, 10.6, 23, [["時刻", "方向"], ["朝", "駅へ"]], [9, 14], [1.6, 1.6], pal
+        )
     return deck
 
 
@@ -218,15 +227,64 @@ class PresentationTests(unittest.TestCase):
         self.assertIn("P02 页面被隐藏", errors)
         self.assertIn("P03 缺少", errors)
 
-    def test_agenda_page_labels(self):
+    def test_agenda_no_page_column(self):
+        deck = complete()  # passes legacy pages to the builder
+        agenda = deck.slides[1]
+        self.assertFalse(any(s.name.startswith("AgendaPage_") for s in agenda.shapes))
+        self.assertEqual(shape(agenda, "PageNumber").text, "2")
+        self.assertEqual(shape(agenda, "AgendaNumber_1").text, "01")
+        old = agenda.shapes.add_textbox(Cm(26), Cm(5), Cm(4), Cm(1))
+        old.text = "3–4"
+        self.assertIn("目录右侧", " ".join(qa.structural_issues(deck)))
+        old.name = "AgendaPage_1"
+        self.assertIn("目录右侧", " ".join(qa.structural_issues(deck)))
+
+    def test_default_media_and_independent_exceptions(self):
+        for photo, table in [(False, True), (True, False), (False, False)]:
+            deck = complete(photo=photo, table=table)
+            issues = " ".join(qa.structural_issues(deck))
+            self.assertEqual("缺少实景照片" in issues, not photo)
+            self.assertEqual("原生表格" in issues, not table)
+            self.assertFalse(qa.structural_issues(deck, no_photo=not photo, no_table=not table))
+        path = self.path / "old.pptx"
+        deck.save(path)
+        with self.assertRaises(subprocess.CalledProcessError):
+            run_script("check_jp_deck", path, "--no-table")
+        self.assertIn("明确豁免", run_script("check_jp_deck", path, "--no-photo", "--no-table"))
+
+    def test_final_save_respects_only_explicit_media_exceptions(self):
+        root = self.path
+        review.approve(root, "direction", "紹介")
+        review.approve(root, "palette", "08")
+        review.skip(root, "sample", "direct production requested")
+        deck = complete(photo=False)
+        with self.assertRaisesRegex(ValueError, "实景照片"):
+            review.save(deck, root, "missing.pptx", "final", no_table=True)
+        self.assertFalse((root / "missing.pptx").exists())
+        review.save(deck, root, "text-and-table.pptx", "final", no_photo=True)
+        self.assertIn("明确豁免", run_script("check_jp_deck", root / "text-and-table.pptx", "--no-photo"))
+
+    def test_logo_empty_table_and_hidden_photo(self):
         deck = complete()
-        for bad in ["", "6", "3", "7–9", "4–3"]:
-            with self.subTest(page=bad):
-                shape(deck.slides[1], "AgendaPage_2").text = bad
-                self.assertIn("P02", " ".join(qa.structural_issues(deck)))
-        shape(deck.slides[1], "AgendaPage_2").text = "4"
-        deck.slides.add_slide(deck.slide_layouts[6])
-        self.assertIn("まとめ页码", " ".join(qa.structural_issues(deck)))
+        photo = shape(deck.slides[2], "Photo_Example")
+        photo.name = "Logo"
+        for cell in shape(deck.slides[3], "ThreeLineTable").table.rows[1].cells:
+            cell.text = ""
+        self.assertEqual(qa.content_pages(deck), ([], []))
+        photo.name = "Photo_Example"
+        photo._element.xpath("./p:nvPicPr/p:cNvPr")[0].set("hidden", "1")
+        self.assertEqual(qa.content_pages(deck), ([], []))
+
+    def test_citation_is_conditional(self):
+        deck = complete()
+        self.assertFalse(any(s.name == "SlideCitation" for s in deck.slides[2].shapes))
+        credit = deck.slides[2].shapes.add_textbox(Cm(2), Cm(17.5), Cm(20), Cm(1))
+        credit.text = "出典：本人のレポート　第１章、外部資料"
+        self.assertIn("自引", " ".join(qa.structural_issues(deck)))
+        credit.text = "出典：○○市（2025）"
+        self.assertFalse(qa.structural_issues(deck))
+        shape(deck.slides[-1], "Body").text = "調査報告（本人のレポート）"
+        self.assertIn("自引", " ".join(qa.structural_issues(deck)))
 
     def test_cli_full_vs_preview(self):
         file = self.path / "test.pptx"

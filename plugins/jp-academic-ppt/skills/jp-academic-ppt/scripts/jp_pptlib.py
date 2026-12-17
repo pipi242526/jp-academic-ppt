@@ -484,7 +484,7 @@ def add_cover(prs: Presentation, title_lines: list, meta_lines: list, pal: dict,
 
 
 def add_agenda(prs, items, pal, notes, *, pages=None):
-    """Add the second slide. Optional page labels correspond to the final slide numbers."""
+    """Render chapter numbers and titles only. Legacy pages are accepted for planning."""
     if len(prs.slides) != 1:
         raise ValueError("Add the agenda immediately after the cover.")
     labels = [str(item).strip() for item in items]
@@ -503,34 +503,19 @@ def add_agenda(prs, items, pal, notes, *, pages=None):
     gap = min(3.35, 11.8 / len(labels))
     top = center_y(gap * len(labels))
     # Short titles breathe as a centered block. Longer ones use the available width.
-    end = 4.3 if pages else 0
-    label_width = min(CW - end - 2.8, max(13, 1.0 * max(map(len, labels)) + 1.2))
-    left = (SLIDE_W - (2.8 + label_width + end)) / 2
+    label_width = min(CW - 2.8, max(13, 1.0 * max(map(len, labels)) + 1.2))
+    left = (SLIDE_W - (2.8 + label_width)) / 2
     for i, label in enumerate(labels):
         y = top + (i + 0.5) * gap - 1
         for text, x, w, size, color, role in (
             (f"{i + 1:02d}", left, 2.4, 29, pal["main"], "Number"),
             (label, left + 2.8, label_width, 25, pal["ink"], "Item"),
-            (str(pages[i]) if pages else "", left + 2.8 + label_width, end, 18, pal["sub"], "Page"),
         ):
-            if text:
-                add_textbox(
-                    slide,
-                    x,
-                    y,
-                    w,
-                    2,
-                    [
-                        {
-                            "runs": [(text, size, role != "Page", color)],
-                            "space_after": 0,
-                            "line_spacing": 1.1,
-                        }
-                    ],
-                    align=PP_ALIGN.RIGHT if role == "Page" else PP_ALIGN.LEFT,
-                    anchor=MSO_ANCHOR.MIDDLE,
-                    name=f"Agenda{role}_{i + 1}",
-                )
+            add_textbox(
+                slide, x, y, w, 2,
+                [{"runs": [(text, size, True, color)], "space_after": 0, "line_spacing": 1.1}],
+                anchor=MSO_ANCHOR.MIDDLE, name=f"Agenda{role}_{i + 1}"
+            )
     add_notes(slide, notes)
     return slide
 
@@ -614,8 +599,8 @@ def add_three_line_table(slide, x, y, w, rows_data, col_widths, row_heights, pal
 
 def picture_fit(slide, path: str, x, y, w, h, mode: str = "contain", name=None):
     """Insert an image with strict aspect-ratio preservation (never stretched)."""
-    im = Image.open(path)
-    iw, ih = im.size
+    with Image.open(path) as im:
+        iw, ih = im.size
     box_ratio = w / h
     img_ratio = iw / ih
     if mode == "contain":
@@ -634,6 +619,19 @@ def picture_fit(slide, path: str, x, y, w, h, mode: str = "contain", name=None):
             pic.crop_top = pic.crop_bottom = crop
     if name:
         pic.name = name
+    return pic
+
+
+def add_photo(slide, path, x, y, w, h, subject, credit, pal):
+    """Fit a photo and its visible credit inside one box, in centimetres."""
+    if not subject.strip() or not credit.strip() or h <= .85:
+        raise ValueError("Provide a photo subject, credit and space for a caption.")
+    pic = picture_fit(slide, str(path), x, y, w, h - .85, name=f"Photo_{subject}")
+    add_textbox(
+        slide, x, (pic.top + pic.height) / 360000 + .08, w, .72,
+        [{"runs": [(credit, 9, False, pal["sub"])], "space_after": 0, "line_spacing": 1.1}],
+        name=f"PhotoCredit_{subject}", align=PP_ALIGN.CENTER
+    )
     return pic
 
 

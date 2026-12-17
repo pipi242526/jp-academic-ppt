@@ -91,12 +91,12 @@ def check(project, stage):
             raise ValueError("Sample changed. Reopen sample review.")
 
 
-def save(prs, project, filename, stage):
+def save(prs, project, filename, stage, *, no_photo=False, no_table=False):
     """Use for the interactive workflow. Preserve the approved sample as a separate file."""
     from deck_structure import require_structure
 
     check(project, stage)
-    require_structure(prs, sample=stage == "sample")
+    require_structure(prs, sample=stage == "sample", no_photo=no_photo, no_table=no_table)
     dst = (Path(project) / filename).resolve()
     dst.relative_to(Path(project).resolve())
     if dst.suffix.lower() != ".pptx":

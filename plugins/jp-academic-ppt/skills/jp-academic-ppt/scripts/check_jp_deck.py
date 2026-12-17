@@ -2,7 +2,7 @@
 import math
 from PIL import Image
 import argparse, os, re, glob, zipfile
-from deck_structure import spoken_text, structural_issues
+from deck_structure import content_pages, spoken_text, structural_issues
 import xml.etree.ElementTree as ET
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE, MSO_SHAPE
@@ -160,6 +160,8 @@ def main():
     parser.add_argument("--sample", action="store_true", help="Inspect only a three-slide preview")
     parser.add_argument("--minutes", type=float, help="Net speaking time, excluding questions and pauses")
     parser.add_argument("--cpm", type=float, default=300, help="Estimated spoken Japanese characters per minute")
+    parser.add_argument("--no-photo", action="store_true", help="User explicitly waived photos")
+    parser.add_argument("--no-table", action="store_true", help="User explicitly waived tables")
     args = parser.parse_args()
     if any(not math.isfinite(v) or v <= 0 for v in (args.minutes, args.cpm) if v is not None):
         parser.error("Use positive finite minutes and characters per minute")
@@ -174,7 +176,7 @@ def main():
 
     print(f"# 日式 PPT 自动质检报告：{os.path.basename(pptx_path)}")
     print(f"总页数：{len(prs.slides)}  尺寸：{W/CM:.2f} × {H/CM:.2f} cm\n")
-    errors = structural_issues(prs, sample=args.sample)
+    errors = structural_issues(prs, sample=args.sample, no_photo=args.no_photo, no_table=args.no_table)
     print("检查范围：三页样稿（非整稿验收）" if args.sample else "检查范围：完整发表稿")
     for message in errors:
         print(f"[结构] {message}")
@@ -350,6 +352,11 @@ def main():
         if review:
             review_count += len(review)
             print(f"  P{idx:02d} 目视复核 | " + " | ".join(review))
+    if not args.sample:
+        photos, _ = content_pages(prs)
+        print("正文照片", len(photos), " ".join(f"P{i:02d}" for i in photos))
+        if args.no_photo or args.no_table:
+            print("本次明确豁免", "照片" if args.no_photo else "", "表格" if args.no_table else "")
     for label, pages in (("原生表格", tables), ("原生图表", charts), ("点击效果", clicks)):
         locations = " ".join(f"P{i:02d}" for i in pages)
         print(f"{label} {len(pages)} {locations}".rstrip())

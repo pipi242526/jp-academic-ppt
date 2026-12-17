@@ -33,24 +33,13 @@ def _key(text):
     return re.sub(r"^(?:第?\d+[.、:章節)]?)", "", value).rstrip("。:.")
 
 
-def _text(shapes, width, height, grouped=False):
-    for s in shapes:
-        if s._element.xpath("./*/p:cNvPr[@hidden='1' or @hidden='true']"):
+def _text(shapes, width, height):
+    for s in _content(shapes, width, height):
+        if s.top >= 0.91 * height or not s.has_text_frame or s.name in ("SlideCitation", "PageNumber"):
             continue
-        if not grouped and (
-            s.top >= 0.91 * height or s.left >= width or s.top + s.height <= 0 or s.left + s.width <= 0
-        ):
-            continue
-        if s.shape_type == MSO_SHAPE_TYPE.GROUP:
-            yield from _text(s.shapes, width, height, True)
-        elif (
-            s.has_text_frame
-            and s.name not in ("SlideCitation", "PageNumber")
-            and not s.name.startswith("AgendaPage_")
-        ):
-            for line in s.text.splitlines():
-                if line.strip():
-                    yield s.top, s.left, line.strip()
+        for line in s.text.splitlines():
+            if line.strip():
+                yield s.top, s.left, line.strip()
 
 
 def _parts(prs, slide):
@@ -73,29 +62,79 @@ def _agenda_items(lines):
     return items
 
 
-def _page_issues(slide, items, total):
-    """Validate the optional page column created by add_agenda."""
-    labels = {
-        s.name: s.text for s in slide.shapes if s.has_text_frame and s.name.startswith("AgendaPage_")
-    }
-    if not labels:
-        return []
-    if len(labels) != len(items):
-        return ["P02 目录页码与条目数量不一致"]
-    previous = 2
-    for index, item in enumerate(items, 1):
-        label = labels.get(f"AgendaPage_{index}", "")
-        value = re.sub(r"\s+", "", unicodedata.normalize("NFKC", label))
-        match = re.fullmatch(r"(?:[pP]p?\.?)?(\d+)(?:[-–—~〜](\d+))?", value)
-        if not match:
-            return [f"P02 第{index}项目录页码格式有误"]
-        start, end = int(match[1]), int(match[2] or match[1])
-        if not previous < start <= end <= total or (index == 1 and start != 3):
-            return [f"P02 第{index}项目录页码越界、重叠或顺序错误"]
-        if item in SUMMARY and (start != total - 1 or end != start):
-            return ["P02 まとめ页码与倒数第二页不符"]
-        previous = end
+def _content(shapes, width, height, grouped=False):
+    for s in shapes:
+        if s._element.xpath("./*/p:cNvPr[@hidden='1' or @hidden='true']"):
+            continue
+        if not grouped and (
+            s.width <= 0
+            or s.height <= 0
+            or s.top >= height
+            or s.left >= width
+            or s.top + s.height <= 0
+            or s.left + s.width <= 0
+        ):
+            continue
+        if s.shape_type == MSO_SHAPE_TYPE.GROUP:
+            yield from _content(s.shapes, width, height, True)
+        else:
+            yield s
+
+
+def is_photo(s):
+    """Check an embedded photo identified by the author, not an icon or a screenshot."""
+    return (
+        s.shape_type == MSO_SHAPE_TYPE.PICTURE
+        and bool(s._element.xpath(".//a:blip[@r:embed]"))
+        and s.name.startswith(("Photo_", "写真", "参考写真"))
+    )
+
+
+def content_pages(prs):
+    photos, tables = [], []
+    for i, slide in enumerate(prs.slides, 1):
+        if (
+            i <= 2
+            or i > len(prs.slides) - 2
+            or slide._element.get("show", "1") in ("0", "false", "off")
+        ):
+            continue
+        for s in _content(slide.shapes, prs.slide_width, prs.slide_height):
+            if is_photo(s):
+                photos.append(i)
+            elif (
+                s.has_table and sum(any(c.text.strip() for c in row.cells) for row in s.table.rows) >= 2
+            ):
+                tables.append(i)
+    return photos, tables
+
+
+def _page_issues(prs, slide):
+    # Ignore the left chapter numbers and normal footer, including in legacy decks.
+    for y, x, text in _text(slide.shapes, prs.slide_width, prs.slide_height):
+        if x > prs.slide_width * 0.53 and re.fullmatch(
+            r"(?:[pP]p?\.?|第)?\d+(?:[-–—~〜]\d+)?(?:頁|ページ)?",
+            re.sub(r"\s+", "", unicodedata.normalize("NFKC", text)),
+        ):
+            return ["P02 目录右侧有页码或页段，只保留章节编号和标题"]
+    if any(
+        s.name.startswith("AgendaPage_") and s.has_text_frame and s.text.strip() for s in slide.shapes
+    ):
+        return ["P02 目录右侧有页码或页段，只保留章节编号和标题"]
     return []
+
+
+def _self_citation(slide):
+    for s in slide.shapes:
+        if not s.has_text_frame:
+            continue
+        value = re.sub(r"\s+", "", unicodedata.normalize("NFKC", s.text))
+        if re.search(
+            r"(?:出典|資料|引用元|参考)[:：]?(?:本人|自分|筆者)の(?:レポート|論文)|\(本人の(?:レポート|論文)\)",
+            value,
+        ):
+            return True
+    return False
 
 
 def spoken_text(slide):
@@ -104,7 +143,7 @@ def spoken_text(slide):
     return frame.text.partition("【出典】")[0].strip() if frame is not None else ""
 
 
-def structural_issues(prs, *, sample=False):
+def structural_issues(prs, *, sample=False, no_photo=False, no_table=False):
     """Samples are selections of three pages, never a short final deck."""
     slides = list(prs.slides)
     if sample and len(slides) != 3:
@@ -113,11 +152,18 @@ def structural_issues(prs, *, sample=False):
         return ["完整稿须含封面、第2页目录、正文、总结及末页文献"]
     problems = []
     for i, slide in enumerate(slides, 1):
+        if _self_citation(slide):
+            problems.append(f"P{i:02d} 删除本人原稿自引，保留真实外部出处")
         if not spoken_text(slide):
             problems.append(f"P{i:02d} 缺少日语讲稿")
     if sample:
         return problems
 
+    photos, tables = content_pages(prs)
+    if not no_photo and not photos:
+        problems.append("正文缺少实景照片（嵌入图片，命名 Photo_地点）")
+    if not no_table and not tables:
+        problems.append("正文缺少有内容的可编辑原生表格")
     for i in (0, 1, len(slides) - 2, len(slides) - 1):
         if slides[i]._element.get("show", "1").lower() in ("0", "false", "off"):
             problems.append(f"P{i + 1:02d} 页面被隐藏")
@@ -148,7 +194,7 @@ def structural_issues(prs, *, sample=False):
         if not 3 <= len(items) <= 5 or len(set(items)) != len(items):
             problems.append("P02 目录需列出3–5个不同的大项，每项一行")
         else:
-            problems.extend(_page_issues(slides[1], items, len(slides)))
+            problems.extend(_page_issues(prs, slides[1]))
     heading, body = _parts(prs, slides[-2])
     if heading not in SUMMARY or not any(body):
         problems.append("倒数第二页须有总结标题和结论内容")
@@ -158,7 +204,7 @@ def structural_issues(prs, *, sample=False):
     return problems
 
 
-def require_structure(prs, *, sample=False):
-    issues = structural_issues(prs, sample=sample)
+def require_structure(prs, *, sample=False, no_photo=False, no_table=False):
+    issues = structural_issues(prs, sample=sample, no_photo=no_photo, no_table=no_table)
     if issues:
         raise ValueError(" / ".join(issues))

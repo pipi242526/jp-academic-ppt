@@ -1,4 +1,4 @@
-# JP Academic PPT v1.3.1 · 2026-12-17
+# JP Academic PPT v1.3.2 · 2026-12-17
 
 日本大学课堂、实地调查、ゼミ、文献阅读和提案发表共用的 PowerPoint 插件。以用户的原始材料为准，保留个人经历、日语表达及课程规定。用日语备注说明每页内容，把观察和推测分开。[CF-R](skills/jp-academic-ppt/references/cf-r.md) 和[学术写作](skills/jp-academic-ppt/references/academic-writing.md) 已内置，优先复用宿主现有能力，按需补缺。
 
@@ -21,6 +21,6 @@ Antigravity 使用本目录的 plugin.json。其他支持 Agent Skills 的工具
 
 1. 按[发表类型](skills/jp-academic-ppt/references/presentation-types.md)确认目录、内容和视觉方向。
 2. 使用同一内容比较 18 套配色，确认后预览三页实际样稿。
-3. 生成整稿，保留第 2 页目录、倒数第二页总结、末页文献。核对[图表与证据](skills/jp-academic-ppt/references/academic-evidence.md)、[讲稿和问答](skills/jp-academic-ppt/references/delivery-and-qa.md)，检查每页实图。
+3. 生成整稿，正文默认含照片与可编辑表格，按需署明外部来源。保留第 2 页目录（编号与标题）、倒数第二页总结、末页文献。核对[图表与证据](skills/jp-academic-ppt/references/academic-evidence.md)、[讲稿和问答](skills/jp-academic-ppt/references/delivery-and-qa.md)，检查每页实图。
 
 建议请求「把现场观察笔记整理成 10 页日语发表，时限 6 分钟含 1 分钟问答。保留我的亲身经历，先给我看日语目录和重点。」
