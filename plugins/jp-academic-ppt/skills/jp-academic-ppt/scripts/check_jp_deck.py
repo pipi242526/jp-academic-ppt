@@ -12,11 +12,13 @@ Checks:
 7. Vertical balance (top-gap vs bottom-gap inside content stage -> catches '上重下空')
 8. Healthy whitespace ratio (>=35% clean open space on non-full-diagram slides)
 9. Review horizontal imbalance and repeated body layouts
+10. Validate the presentation structure, including the agenda on slide 2
 
 Usage:
-  uv run --offline --with python-pptx --with pillow python3 check_jp_deck.py <deck.pptx> [preview_dir]
+  uv run --offline --with python-pptx --with pillow python3 check_jp_deck.py <deck.pptx> [preview_dir] [--sample]
 """
-import sys, os, re, glob, zipfile
+import argparse, os, re, glob, zipfile
+from deck_structure import structural_issues
 import xml.etree.ElementTree as ET
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE, MSO_SHAPE
@@ -105,8 +107,12 @@ def body_layout(slide, width, height):
 
 
 def main():
-    pptx_path = sys.argv[1]
-    png_dir = sys.argv[2] if len(sys.argv) > 2 else None
+    parser = argparse.ArgumentParser(description="Inspect a Japanese academic presentation")
+    parser.add_argument("pptx_path")
+    parser.add_argument("png_dir", nargs="?")
+    parser.add_argument("--sample", action="store_true", help="Inspect only a three-slide preview")
+    args = parser.parse_args()
+    pptx_path, png_dir = args.pptx_path, args.png_dir
     prs = Presentation(pptx_path)
     W, H = prs.slide_width, prs.slide_height
     pngs = sorted(glob.glob(os.path.join(png_dir, '*.png'))) if png_dir else []
@@ -115,7 +121,11 @@ def main():
 
     print(f"# 日式 PPT 自动质检报告：{os.path.basename(pptx_path)}")
     print(f"总页数：{len(prs.slides)}  尺寸：{W/CM:.2f} × {H/CM:.2f} cm\n")
-    total_issues = 0
+    errors = structural_issues(prs, sample=args.sample)
+    print("检查范围：三页样稿（非整稿验收）" if args.sample else "检查范围：完整发表稿")
+    for message in errors:
+        print(f"[结构] {message}")
+    total_issues = len(errors)
 
     # --- Global OOXML Theme & Chart Font Lock Audit ---
     ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main",
@@ -247,8 +257,6 @@ def main():
             issues.append(f"文本缺少东亚字体a:ea({missing_ea_runs}处)")
 
         notes_len = len(slide.notes_slide.notes_text_frame.text.strip()) if slide.has_notes_slide else 0
-        if notes_len == 0:
-            issues.append("缺少演讲者备注(ノート)")
 
         ws_str = ""
         if idx <= len(pngs) and os.path.isfile(pngs[idx-1]):
@@ -279,7 +287,8 @@ def main():
             review_count += len(review)
             print(f"  P{idx:02d} 目视复核 | " + " | ".join(review))
     print(f"\n总提示数：{total_issues}（另有 {review_count} 项版式建议需目视复核）")
+    return 1 if total_issues else 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -83,9 +83,10 @@ def check(project, stage):
 
 def save(prs, project, filename, stage):
     """Use for the interactive workflow. Preserve the approved sample as a separate file."""
+    from deck_structure import require_structure
+
     check(project, stage)
-    if stage == "sample" and len(prs.slides) != 3:
-        raise ValueError("Preview only three slides")
+    require_structure(prs, sample=stage == "sample")
     dst = (Path(project) / filename).resolve()
     dst.relative_to(Path(project).resolve())
     if dst.suffix.lower() != ".pptx":

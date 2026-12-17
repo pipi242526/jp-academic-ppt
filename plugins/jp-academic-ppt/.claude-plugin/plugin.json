@@ -1,7 +1,7 @@
 {
   "name": "jp-academic-ppt",
-  "version": "1.2.0",
-  "description": "日本大学课堂、ゼミ与研究发表用 PowerPoint 制作及质检。支持 CF-R 和学术写作协作，18 套配色、三页样稿确认与左右留白检查。",
+  "version": "1.2.1",
+  "description": "日本大学课堂、ゼミ与研究发表用 PowerPoint 制作及质检。支持 CF-R 和学术写作协作，18 套配色、三页样稿确认、第 2 页目录与左右留白检查。",
   "author": {
     "name": "pipi242526",
     "url": "https://github.com/pipi242526"

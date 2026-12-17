@@ -483,6 +483,58 @@ def add_cover(prs: Presentation, title_lines: list, meta_lines: list, pal: dict,
     return slide
 
 
+def add_agenda(prs, items, pal, notes, *, pages=None):
+    """Add the second slide. Optional page labels correspond to the final slide numbers."""
+    if len(prs.slides) != 1:
+        raise ValueError("Add the agenda immediately after the cover.")
+    labels = [str(item).strip() for item in items]
+    if (
+        not 3 <= len(labels) <= 5
+        or len(set(labels)) != len(labels)
+        or any(not t or len(t.splitlines()) != 1 for t in labels)
+    ):
+        raise ValueError("Use 3–5 distinct single-line agenda entries.")
+    if pages is not None and len(pages) != len(labels):
+        raise ValueError("Supply one page label per entry.")
+    if not notes or not notes.strip():
+        raise ValueError("Explain the flow of the talk in the notes.")
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    add_header(slide, "目次", 2, pal)
+    gap = min(3.35, 11.8 / len(labels))
+    top = center_y(gap * len(labels))
+    # Short titles breathe as a centered block. Longer ones use the available width.
+    end = 4.3 if pages else 0
+    label_width = min(CW - end - 2.8, max(13, 1.0 * max(map(len, labels)) + 1.2))
+    left = (SLIDE_W - (2.8 + label_width + end)) / 2
+    for i, label in enumerate(labels):
+        y = top + (i + 0.5) * gap - 1
+        for text, x, w, size, color, role in (
+            (f"{i + 1:02d}", left, 2.4, 29, pal["main"], "Number"),
+            (label, left + 2.8, label_width, 25, pal["ink"], "Item"),
+            (str(pages[i]) if pages else "", left + 2.8 + label_width, end, 18, pal["sub"], "Page"),
+        ):
+            if text:
+                add_textbox(
+                    slide,
+                    x,
+                    y,
+                    w,
+                    2,
+                    [
+                        {
+                            "runs": [(text, size, role != "Page", color)],
+                            "space_after": 0,
+                            "line_spacing": 1.1,
+                        }
+                    ],
+                    align=PP_ALIGN.RIGHT if role == "Page" else PP_ALIGN.LEFT,
+                    anchor=MSO_ANCHOR.MIDDLE,
+                    name=f"Agenda{role}_{i + 1}",
+                )
+    add_notes(slide, notes)
+    return slide
+
+
 def set_cell_borders(cell, top=None, bottom=None, left=None, right=None):
     tcPr = cell._tc.get_or_add_tcPr()
     # DrawingML requires lnL, lnR, lnT, lnB in that order before the cell fill.

@@ -40,6 +40,37 @@ def demo(pages):
     return deck
 
 
+def complete():
+    deck = jp.init_presentation()
+    pal = jp.get_palette("08")
+    jp.add_cover(deck, ["駅前の人の流れ"], ["地域研究ゼミ"], pal, "駅前の様子について報告します。")
+    jp.add_agenda(
+        deck,
+        ["調査の目的", "時間帯による違い", "まとめ"],
+        pal,
+        "調査の目的を説明し、朝と夕方を比較します。",
+        pages=["3", "4", "5"],
+    )
+    for i, (title, message) in enumerate(
+        [
+            ("1. 調査の目的", "時間帯によって人の流れはどう変わるか"),
+            ("2. 時間帯による違い", "朝は駅へ、夕方は住宅地へ"),
+            ("3. まとめ", "駅前では朝と夕方で人の流れが逆になる"),
+            ("引用文献・参考文献リスト", "なし"),
+        ],
+        3,
+    ):
+        slide = deck.slides.add_slide(deck.slide_layouts[6])
+        jp.add_header(slide, title, i, pal)
+        jp.add_textbox(slide, 4, 8.5, 26, 2, [{"runs": [(message, 24)]}], name="Body")
+        jp.add_notes(slide, message + "。")
+    return deck
+
+
+def shape(slide, name):
+    return next(s for s in slide.shapes if s.name == name)
+
+
 class PresentationTests(unittest.TestCase):
     def setUp(self):
         tmp = TemporaryDirectory()
@@ -136,9 +167,14 @@ class PresentationTests(unittest.TestCase):
             review.check(d, "final")
         review.approve(d, "sample", "承認", d / "draft.pptx")
         with self.assertRaises(FileExistsError):
-            review.save(demo(4), d, "draft.pptx", "final")
-        review.save(demo(4), d, "approved.pptx", "final")
-        self.assertEqual(len(Presentation(str(d / "approved.pptx")).slides), 4)
+            review.save(complete(), d, "draft.pptx", "final")
+        bad = complete()
+        shape(bad.slides[1], "SlideTitle").text = "調査方法"
+        with self.assertRaisesRegex(ValueError, "P02"):
+            review.save(bad, d, "missing.pptx", "final")
+        self.assertFalse((d / "missing.pptx").exists())
+        review.save(complete(), d, "approved.pptx", "final")
+        self.assertEqual(len(Presentation(str(d / "approved.pptx")).slides), 6)
         changed = demo(3)
         changed.slides[1].shapes.add_textbox(Cm(1), Cm(5), Cm(8), Cm(2)).text = "変更"
         changed.save(str(d / "draft.pptx"))
@@ -147,6 +183,68 @@ class PresentationTests(unittest.TestCase):
         review.revise(d, "palette")
         self.assertEqual(review.next_step(d), "palette")
         self.assertFalse((d / "early.pptx").exists())
+
+    def test_agenda_construction(self):
+        deck = demo(1)
+        pal = jp.get_palette(8)
+        for items in ([], ["目的", "結果"], ["目的", "目的", "結果"], list("一二三四五六")):
+            with self.assertRaises(ValueError):
+                jp.add_agenda(deck, items, pal, "流れです。")
+        jp.add_agenda(deck, ["目的", "結果", "考察"], pal, "流れです。")
+        with self.assertRaises(ValueError):
+            jp.add_agenda(deck, ["目的", "結果", "考察"], pal, "流れです。")
+
+    def test_required_content(self):
+        self.assertEqual(qa.structural_issues(complete()), [])
+        for index, name, text, problem in [
+            (1, "SlideTitle", "背景", "P02"),
+            (1, "AgendaItem_1", "", "P02"),
+            (1, "AgendaItem_3", "調査の目的", "P02"),
+            (4, "SlideTitle", "質疑応答", "倒数第二页"),
+            (4, "Body", "", "倒数第二页"),
+            (5, "SlideTitle", "謝辞", "末页"),
+            (5, "Body", "", "末页"),
+        ]:
+            with self.subTest(name=name, text=text):
+                deck = complete()
+                shape(deck.slides[index], name).text = text
+                self.assertIn(problem, " ".join(qa.structural_issues(deck)))
+        deck = complete()
+        shape(deck.slides[1], "SlideTitle").text = "発表の流れ"
+        self.assertEqual(qa.structural_issues(deck), [])
+        deck.slides[1]._element.set("show", "0")
+        deck.slides[2].notes_slide.notes_text_frame.text = "【出典】調査メモ"
+        errors = " ".join(qa.structural_issues(deck))
+        self.assertIn("P02 页面被隐藏", errors)
+        self.assertIn("P03 缺少", errors)
+
+    def test_agenda_page_labels(self):
+        deck = complete()
+        for bad in ["", "6", "3", "7–9", "4–3"]:
+            with self.subTest(page=bad):
+                shape(deck.slides[1], "AgendaPage_2").text = bad
+                self.assertIn("P02", " ".join(qa.structural_issues(deck)))
+        shape(deck.slides[1], "AgendaPage_2").text = "4"
+        deck.slides.add_slide(deck.slide_layouts[6])
+        self.assertIn("まとめ页码", " ".join(qa.structural_issues(deck)))
+
+    def test_cli_full_vs_preview(self):
+        file = self.path / "test.pptx"
+        deck = complete()
+        deck.save(str(file))
+        self.assertIn("完整发表稿", run_script("check_jp_deck", file))
+        with self.assertRaises(subprocess.CalledProcessError):
+            run_script("check_jp_deck", file, "--sample")
+        ids = deck.slides._sldIdLst
+        ids.insert(1, ids[2])
+        deck.save(str(file))
+        with self.assertRaises(subprocess.CalledProcessError) as exc:
+            run_script("check_jp_deck", file)
+        self.assertIn("P02 必须", exc.exception.stdout)
+        demo(3).save(str(file))
+        self.assertIn("三页样稿", run_script("check_jp_deck", file, "--sample"))
+        with self.assertRaises(subprocess.CalledProcessError):
+            run_script("check_jp_deck", file)
 
     def test_image_balance(self):
         path = self.path / "layout.png"
@@ -168,7 +266,9 @@ class PresentationTests(unittest.TestCase):
     def test_repetition_and_missing_renders(self):
         file = self.path / "repeat.pptx"
         demo(3).save(str(file))
-        log = run_script("check_jp_deck", file, self.path)
+        with self.assertRaises(subprocess.CalledProcessError) as exc:
+            run_script("check_jp_deck", file, self.path)
+        log = exc.exception.stdout
         self.assertIn("连续3页", log)
         self.assertIn("缺少本页渲染图", log)
 
