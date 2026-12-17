@@ -14,6 +14,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 from preview_fonts import get_font
 from pptx import Presentation
+from pptx.enum.chart import XL_CHART_TYPE
 from pptx.util import Emu
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
@@ -315,6 +316,12 @@ def render_deck(pptx_path: str, out_dir: str, sheet_path: str):
             if getattr(shp, "has_chart", False) and shp.has_chart:
                 try:
                     c = shp.chart
+                    if len(c.plots) != 1 or c.chart_type != XL_CHART_TYPE.COLUMN_CLUSTERED:
+                        warns.append(f"CHART_NATIVE_PREVIEW_REQUIRED({shp.name}): use PowerPoint or LibreOffice")
+                        draw.rectangle((x, y, x+w, y+h), fill="#F2F3F5", outline="#4A5260")
+                        draw.text((x+w/2, y+h/2), "PowerPoint / LibreOffice", font=lfont,
+                                  fill="#292D36", anchor="mm")
+                        continue
                     cs = c._chartSpace
                     plot = c.plots[0]
                     cats = [str(cat.label) for cat in plot.categories]
@@ -531,4 +538,7 @@ def render_deck(pptx_path: str, out_dir: str, sheet_path: str):
 
 
 if __name__ == "__main__":
+    import sys
+    if hasattr(sys.stdout, "reconfigure") and not sys.stdout.isatty():
+        sys.stdout.reconfigure(encoding="utf-8")
     render_deck(sys.argv[1], sys.argv[2], sys.argv[3])

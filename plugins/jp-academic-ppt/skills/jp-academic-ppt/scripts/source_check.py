@@ -48,7 +48,8 @@ def audit(source, deck, record):
         raise ValueError("Expected an object containing an anchors array")
     if sha256(source.read_bytes()).hexdigest() != record.get("sha256"):
         raise ValueError("原材料版本变化，请先核对受影响的证据")
-    text = normalize(original(source))
+    raw = original(source)
+    text = normalize(raw)
     slides = list(Presentation(str(deck)).slides)
     if len(slides) < 5:
         raise ValueError("请使用完整稿")
@@ -56,7 +57,29 @@ def audit(source, deck, record):
         i: [normalize(v) for v in (*visible_strings(slide.shapes), spoken_text(slide))]
         for i, slide in enumerate(slides, 1)
     }
+    # Record these from the paper before drafting, independently of the final page plan.
+    priorities = record.get("priorities", [])
+    if not isinstance(priorities, list):
+        raise ValueError("priorities must be an array")
     errors, covered = [], set()
+    evidence = {
+        n: [normalize(v) for v in (*visible_strings(
+            s for s in slide.shapes if s.name != "SlideCitation" and not s.name.startswith("PhotoCredit_")
+        ), spoken_text(slide))]
+        for n, slide in enumerate(slides, 1)
+        if 3 <= n < len(slides) and slide._element.get("show", "1").lower() not in ("0", "false", "off")
+    }
+    for i, item in enumerate(priorities, 1):
+        if not isinstance(item, dict) or not isinstance(item.get("terms"), list) or not item["terms"]:
+            raise ValueError(f"重点 {i} 缺少 terms")
+        terms = item["terms"]
+        if any(not isinstance(t, str) or not normalize(t) for t in [item.get("source"), *terms]):
+            raise ValueError(f"重点 {i} 需要原文片段和非空关键词")
+        if normalize(item["source"]) not in text:
+            errors.append(f"重点 {i} 的原文片段未找到")
+        if not any(all(any(normalize(t) in v for v in evidence[n]) for t in terms)
+                   for n in evidence):
+            errors.append(f"重点 {i} 未在同一正文或总结页找到 " + "、".join(terms))
     for i, anchor in enumerate(record["anchors"], 1):
         if (
             not isinstance(anchor, dict)
@@ -80,10 +103,13 @@ def audit(source, deck, record):
     pattern = re.compile(
         r"(?<![\d.])\d+(?:,\d{3})*(?:\.\d+)?(?:万人|人|件|回|%|時間|分|年|月|日|歳|円|km|m)"
     )
-    known = set(pattern.findall(text))
+    # Match before whitespace folding so "表1　2026年" and "3. 5月" stay separate.
+    known = set(pattern.findall(unicodedata.normalize("NFKC", raw)))
     review = []
     for page in range(3, len(pages)):
-        extra = {v for chunk in pages[page] for v in pattern.findall(chunk)} - known
+        slide = slides[page - 1]
+        chunks = (*visible_strings(slide.shapes), spoken_text(slide))
+        extra = {v for chunk in chunks for v in pattern.findall(unicodedata.normalize("NFKC", chunk))} - known
         if extra:
             review.append(f"P{page:02} 新增量值待核对 " + "、".join(sorted(extra)))
     return errors, review
@@ -108,10 +134,13 @@ def main():
     for detail in errors + review:
         print(detail)
     print(
-        f"文本定位 {len(record['anchors'])} 条，错误 {len(errors)}，量值复核 {len(review)}。语义和图像另核。"
+        f"文本定位 {len(record['anchors'])} 条，重点 {len(record.get('priorities', []))} 项，错误 {len(errors)}，量值复核 {len(review)}。语义和图像另核。"
     )
     return int(bool(errors))
 
 
 if __name__ == "__main__":
+    import sys
+    if hasattr(sys.stdout, "reconfigure") and not sys.stdout.isatty():
+        sys.stdout.reconfigure(encoding="utf-8")
     raise SystemExit(main())

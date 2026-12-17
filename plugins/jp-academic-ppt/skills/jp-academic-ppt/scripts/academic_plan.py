@@ -61,6 +61,9 @@ def plan(paths=(), *, task="academic"):
 
 
 if __name__ == "__main__":
+    import sys
+    if hasattr(sys.stdout, "reconfigure") and not sys.stdout.isatty():
+        sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--skill", type=Path, action="append", default=[])
     parser.add_argument("--task", choices=["academic", "visual"], default="academic")

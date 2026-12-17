@@ -20,6 +20,16 @@ def rgb(h):
     return bytes.fromhex(h.lstrip("#"))
 
 
+def contrast(first, second):
+    """Relative luminance ratio for opaque sRGB colors."""
+    def luminance(color):
+        channels = (v / 255 for v in rgb(color))
+        return sum(w * (v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4)
+                   for w, v in zip((.2126, .7152, .0722), channels))
+    low, high = sorted((luminance(first), luminance(second)))
+    return (high + .05) / (low + .05)
+
+
 def image_colors(path):
     with Image.open(path) as im:
         sample = ImageOps.exif_transpose(im).convert("RGB")
@@ -45,7 +55,7 @@ def pptx_colors(path):
                     if len(fill):
                         col = fill[0].get("val")
                         colors[theme.get(col, col)] += 1
-    return [c for c in list(colors) + list(theme.values()) if c and re.fullmatch("[0-9a-fA-F]{6}", c)]
+    return [c for c in [key for key, count in colors.most_common()] + list(theme.values()) if c and re.fullmatch("[0-9a-fA-F]{6}", c)]
 
 
 def custom_palette(args):
@@ -56,11 +66,13 @@ def custom_palette(args):
         mid = [rgb(c) for c in colors if 35 <= sum(rgb(c)) / 3 <= 225]
         if not mid:
             raise ValueError("No usable foreground color. Supply --main instead.")
-        primary = next((c for c in mid if max(c) - min(c) >= 27), mid[0])
+        primary = mid[0] if args.from_pptx else next((c for c in mid if max(c) - min(c) >= 27), mid[0])
 
     def readable(c):
-        light = sum(a * b for a, b in zip(c, (0.213, 0.715, 0.072)))
-        return bytes(round(v * min(1, 135 / max(light, 1))) for v in c).hex().upper()
+        # Even a black primary yields a tint no darker than EDEDED.
+        while contrast(c.hex(), "EDEDED") < 4.5:
+            c = bytes(int(v * .97) for v in c)
+        return c.hex().upper()
 
     main = readable(primary)
 
@@ -106,7 +118,7 @@ def card(p, args):
             )
         line(draw, 72, 352, 336, headline + (args.unit or ""), 29, p["main"], True, True)
     else:
-        line(draw, 72, 211 if args.unit else 233, 336, headline, 54, p["main"], True, True)
+        line(draw, 72, 211 if args.unit else 233, 336, headline, 54, p["accent"], True, True)
         if args.unit:
             line(draw, 72, 302, 336, args.unit, 23, p["ink"], False, True)
     for i, (title, detail) in enumerate(((args.item1, args.detail1), (args.item2, args.detail2))):
@@ -150,7 +162,7 @@ def render(items, args, out, title):
 def selection(text):
     codes = [c.strip().zfill(2) for c in text.replace("，", ",").split(",")]
     if len(set(codes)) != len(codes) or any(c not in CATALOG for c in codes):
-        raise ValueError("Choose distinct IDs from 01 to 18")
+        raise ValueError("Choose distinct IDs from 01 to 12")
     return [(c, CATALOG[c]) for c in codes]
 
 
@@ -202,4 +214,7 @@ def main():
 
 
 if __name__ == "__main__":
+    import sys
+    if hasattr(sys.stdout, "reconfigure") and not sys.stdout.isatty():
+        sys.stdout.reconfigure(encoding="utf-8")
     main()

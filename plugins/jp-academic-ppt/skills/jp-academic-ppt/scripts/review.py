@@ -63,9 +63,11 @@ def approve(project, step, decision, deck=None):
     entry = dict(step=step, decision=decision.strip())
     if step == "palette" and decision.strip().isdigit():
         number = int(decision)
-        if not 1 <= number <= 18:
-            raise ValueError("Use palette 01..18")
+        catalog = json.loads(Path(__file__).with_name("palettes.json").read_text(encoding="utf-8"))
+        if f"{number:02d}" not in catalog:
+            raise ValueError("Use palette 01..12")
         entry["decision"] = f"{number:02d}"
+        entry["colors"] = catalog[entry["decision"]]
     if step == "sample":
         if not deck:
             raise ValueError("Supply the reviewed sample via --deck")
@@ -142,4 +144,7 @@ def main():
 
 
 if __name__ == "__main__":
+    import sys
+    if hasattr(sys.stdout, "reconfigure") and not sys.stdout.isatty():
+        sys.stdout.reconfigure(encoding="utf-8")
     main()

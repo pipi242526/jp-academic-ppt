@@ -2,7 +2,7 @@
 
 <img src="./plugins/jp-academic-ppt/assets/logo.png" alt="jp-academic-ppt icon" width="128" height="128" />
 
-# JP Academic PPT v1.3.2 · 2026-12-17
+# JP Academic PPT v1.4.0 · 2026-12-18
 
 **日本大学课堂、实地调查与研究发表的原生 PowerPoint 制作和质检**
 
@@ -12,8 +12,11 @@ Claude Code · Codex · Antigravity · Agent Skills
 
 ## 这一版的变化
 
-三个插件清单共用版本 `1.3.2+20261217`。后续更新同时递增版本并在末尾附发布日期。各工具读取同一个 [SKILL.md](plugins/jp-academic-ppt/skills/jp-academic-ppt/SKILL.md)，独立安装也能工作。
+三个插件清单共用版本 `1.4.0+20261218`。后续更新同时递增版本并在末尾附发布日期。各工具读取同一个 [SKILL.md](plugins/jp-academic-ppt/skills/jp-academic-ppt/SKILL.md)，独立安装也能工作。
 
+- 用参考稿判断页面密度与表达方式。正文先看观察、依据和解释，支持照片细节裁切、可编辑对照表、路线示意和嵌入 Excel 的图表。
+- 原文重点反查可发现整段经历遗漏。整稿检查增加跨页重复、短句过多、讲稿偏短及章节越号检查。人工复核负责语义和图像。
+- 12 套配色使用同一目录，验证正文、表头与强调色的对比度。旧的 13–18 号按[迁移说明](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/palettes.md)处理。
 - 整稿默认在正文插入与论点相关的真实照片和原生可编辑表格。仅在用户明确取消相应项目时豁免。没有数量数据时用有依据的文字对照表。
 - 「目次」只列编号与标题，保留右下角页码。个人观察无需反复标注自己的原稿。外部图片、数据和引文按需署名。
 - 论文、研究报告、实地调查默认使用 [CF-R](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/cf-r.md) 和[学术写作](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/academic-writing.md)。分别优先复用已启用的能力，缺项使用内置方法。无额外技能安装，无需全局配置。只改版式时跳过。详见[调用顺序](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/creative-brief.md)。
@@ -31,11 +34,11 @@ Claude Code · Codex · Antigravity · Agent Skills
 
 ![Four slide types](./docs/sample-slides-preview.png)
 
-### 2. 18 套日式学术配色样张
+### 2. 12 套日式学术配色样张
 
-> 用课题中的同一组内容比较颜色。先看四套推荐，也可从全部 18 套中选择。回复编号后进入三页打样。
+> 用课题中的同一组内容比较颜色。先看四套推荐，也可从全部 12 套中选择。回复编号后进入三页打样。
 
-![18 Japanese academic palettes sampler](./docs/palette-sampler.png)
+![12 Japanese academic palettes sampler](./docs/palette-sampler.png)
 
 ---
 
@@ -119,7 +122,7 @@ python3 -m pip install "python-pptx>=1.0" "pillow>=10"
 整稿固定为 **表紙 → 第 2 页独立目次（3～5 项）→ 正文 → まとめ → 末页参考文献**。短发表也保留目录。三页样稿仅用于审阅版式。[高校教材与具体约定](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/jp-academic-standards.md)。
 
 1. **确认方向**。规划章节、照片和表格位置，页段仅用于制作。阅读原始材料，提出内容取舍、视觉建议和需要调整的细节，等待用户回应。
-2. **确认配色**。给出 4 套推荐和 18 套总览，也支持重新推荐、照片取色、参考稿取色和自定义颜色。
+2. **确认配色**。给出 4 套推荐和 12 套总览，也支持重新推荐、照片取色、参考稿取色和自定义颜色。
 3. **确认样稿**。先交封面、代表性图文页和证据页。用户要求调整时修改样稿，确认后再制作全稿。
 4. **制作**。编写逐页文稿，基于通过的样稿生成原生可编辑的 `.pptx`。
 5. **检查**。样稿和成品均渲染预览、检查版式及内容，再核对实际文件。
@@ -166,7 +169,7 @@ python3 scripts/check_jp_deck.py "$deck" "$preview" --minutes 8 --cpm 300
 | **基础可读性** | 检查元素越界、显式文字字号（普通文字至少 13 pt，图片署名至少 8.5 pt）、片假名/URL 常见错别字 |
 | **演讲者备注** | 检查每页有讲稿文本，忽略【出典】后的资料。语速估时另列，内容需复核 |
 | **左右重心** | 在正文范围估算实际笔画分布与连续空白，标出重心明显偏移的页面 |
-| **连续版式** | 复核连续三页及以上的相似构图，保留必要的连续对比 |
+| **连续版式** | 复核连续三页相似构图、跨页重复的文字版面及过多的居中短句，保留有意义的对比 |
 
 ## License
 

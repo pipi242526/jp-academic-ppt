@@ -1,7 +1,7 @@
 {
   "name": "jp-academic-ppt",
-  "version": "1.3.2+20261217",
-  "description": "日本大学课堂、实地调查、ゼミ及研究发表 PPTX。内置 CF-R 和学术写作，优先复用宿主已有能力。默认加入实景照片和原生表格，支持三步确认、18 套配色、日语讲稿和质检。",
+  "version": "1.4.0+20261218",
+  "description": "日本大学课堂、实地调查、ゼミ及研究发表 PPTX。内置 CF-R 和学术写作，优先复用宿主已有能力。默认加入实景照片和原生表格，支持三步确认、12 套配色、日语讲稿和质检。",
   "author": {
     "name": "pipi242526",
     "url": "https://github.com/pipi242526"
@@ -13,7 +13,7 @@
   "interface": {
     "displayName": "JP Academic PPT",
     "shortDescription": "日本大学发表用 PPT，确认方向、配色和样稿后生成并质检",
-    "longDescription": "日本大学课堂、实地调查、ゼミ及研究发表 PPTX。内置 CF-R 和学术写作，优先复用宿主已有能力。默认加入实景照片和原生表格，支持三步确认、18 套配色、日语讲稿和质检。 可生成原生表格、图表和点击动画，核对目录并估算讲述时间。",
+    "longDescription": "日本大学课堂、实地调查、ゼミ及研究发表 PPTX。内置 CF-R 和学术写作，优先复用宿主已有能力。默认加入实景照片和原生表格，支持三步确认、12 套配色、日语讲稿和质检。 可生成原生表格、图表和点击动画，核对目录并估算讲述时间。",
     "developerName": "pipi242526",
     "category": "Productivity",
     "capabilities": [
@@ -23,7 +23,7 @@
     "websiteURL": "https://github.com/pipi242526/jp-academic-ppt",
     "defaultPrompt": [
       "帮我做一份日式大学发表 PPT",
-      "先读我的原稿并确认方向，再从18套配色中推荐4套",
+      "先读我的原稿并确认方向，再从12套配色中推荐4套",
       "质检这份日式发表 PPT 的字体与排版"
     ],
     "brandColor": "#25426B",

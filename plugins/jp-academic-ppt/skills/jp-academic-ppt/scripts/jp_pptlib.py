@@ -3,7 +3,7 @@
 jp_pptlib.py — Reusable python-pptx helper library for clean, de-AI'd Japanese academic slides.
 
 Features:
-- 18 curated low-saturation Japanese academic color palettes (01..18) + blend_white() diagram shades
+- 12 curated low-saturation Japanese academic color palettes (01..12) + blend_white() diagram shades
 - Strict East-Asian XML font binding (a:latin / a:ea / a:cs -> メイリオ) for Mac/Win parity
 - Minimal header (single soft hairline, NO top-right badge) + unified footer (left citation, right plain page number)
 - Zero AI-slop primitives (right-angle rects only, shadow=False, 3-line Japanese academic tables)
@@ -13,7 +13,8 @@ Features:
 import json
 import math
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageOps
+from io import BytesIO
 from pptx import Presentation
 from pptx.util import Cm, Pt
 from pptx.dml.color import RGBColor
@@ -47,7 +48,7 @@ PALETTES = {code: {k: v for k, v in p.items() if k not in ("tag", "bg")}
 def get_palette(code: str = "01") -> dict:
     key = str(code).strip().zfill(2)
     if key not in PALETTES:
-        raise ValueError(f"Unknown palette code '{code}'. Choose 01..18.")
+        raise ValueError(f"Unknown palette code '{code}'. Choose 01..12.")
     return dict(PALETTES[key], bg=_CATALOG[key]["bg"])
 
 
@@ -543,7 +544,7 @@ def set_cell_borders(cell, top=None, bottom=None, left=None, right=None):
 
 
 def add_three_line_table(slide, x, y, w, rows_data, col_widths, row_heights, pal: dict,
-                         header_pt=19, body_pt=19, name="ThreeLineTable"):
+                         header_pt=19, body_pt=19, name="ThreeLineTable", *, numeric_columns=()):
     """Japanese academic three-line table (三線表: zero vertical gridlines, pale tinted header)."""
     nr, nc = len(rows_data), len(rows_data[0])
     total_h = sum(row_heights)
@@ -581,7 +582,7 @@ def add_three_line_table(slide, x, y, w, rows_data, col_widths, row_heights, pal
             lines = str(rows_data[r][c]).split("\n")
             for li, ltxt in enumerate(lines):
                 p = tf.paragraphs[0] if li == 0 else tf.add_paragraph()
-                p.alignment = PP_ALIGN.LEFT
+                p.alignment = PP_ALIGN.RIGHT if c in numeric_columns else PP_ALIGN.LEFT
                 p.line_spacing = 1.25
                 p.space_after = Pt(5 if li < len(lines) - 1 else 0)
                 run = p.add_run()
@@ -600,7 +601,14 @@ def add_three_line_table(slide, x, y, w, rows_data, col_widths, row_heights, pal
 def picture_fit(slide, path: str, x, y, w, h, mode: str = "contain", name=None):
     """Insert an image with strict aspect-ratio preservation (never stretched)."""
     with Image.open(path) as im:
-        iw, ih = im.size
+        if im.getexif().get(274, 1) in range(2, 9):
+            upright = ImageOps.exif_transpose(im)
+            path = BytesIO()
+            upright.save(path, format="PNG")
+            path.seek(0)
+            iw, ih = upright.size
+        else:
+            iw, ih = im.size
     box_ratio = w / h
     img_ratio = iw / ih
     if mode == "contain":
@@ -622,11 +630,14 @@ def picture_fit(slide, path: str, x, y, w, h, mode: str = "contain", name=None):
     return pic
 
 
-def add_photo(slide, path, x, y, w, h, subject, credit, pal):
+def add_photo(slide, path, x, y, w, h, subject, credit, pal, *, mode="contain", alt=None):
     """Fit a photo and its visible credit inside one box, in centimetres."""
     if not subject.strip() or not credit.strip() or h <= .85:
         raise ValueError("Provide a photo subject, credit and space for a caption.")
-    pic = picture_fit(slide, str(path), x, y, w, h - .85, name=f"Photo_{subject}")
+    if mode not in ("contain", "cover"):
+        raise ValueError("Choose contain or cover")
+    pic = picture_fit(slide, str(path), x, y, w, h - .85, mode=mode, name=f"Photo_{subject}")
+    pic._element.nvPicPr.cNvPr.set("descr", alt or subject)
     add_textbox(
         slide, x, (pic.top + pic.height) / 360000 + .08, w, .72,
         [{"runs": [(credit, 9, False, pal["sub"])], "space_after": 0, "line_spacing": 1.1}],

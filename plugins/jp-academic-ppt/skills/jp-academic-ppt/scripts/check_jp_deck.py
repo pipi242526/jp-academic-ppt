@@ -153,6 +153,45 @@ def body_layout(slide, width, height):
     return tuple(sorted(marks))
 
 
+def editorial_review(prs):
+    """Advisories across non-adjacent body pages. Never score academic quality by length."""
+    from collections import defaultdict
+    slides = list(prs.slides)
+    W, H = prs.slide_width, prs.slide_height
+    sparse, short, repeated, labels = [], [], defaultdict(list), []
+    for n, slide in enumerate(slides[2:-1], 3):
+        if slide._element.get("show", "1").lower() in ("0", "false", "off"):
+            continue
+        body = [s for s in slide.shapes if s.top is not None and .145 <= (s.top + s.height/2)/H < .90
+                and s.name not in ("SlideTitle", "SlideCitation", "PageNumber")]
+        text = [s for s in body if s.has_text_frame and s.text.strip()]
+        length = sum(len("".join(s.text.split())) for s in text)
+        spoken = "".join(spoken_text(slide).split())
+        if len(spoken) < 60:
+            short.append(n)
+        if any(s.has_chart or s.has_table or s.shape_type in
+               (MSO_SHAPE_TYPE.GROUP, MSO_SHAPE_TYPE.PICTURE) for s in body):
+            continue
+        if length < 60 and len(text) <= 3:
+            sparse.append(n)
+        if text and all(abs(s.left + s.width / 2 - W / 2) < W * .13 for s in text) and length < 85:
+            labels.append(n)
+        key = body_layout(slide, W, H)
+        if key:
+            repeated[key].append(n)
+    def pages(seq):
+        return " ".join(f"P{n:02}" for n in seq)
+    if len(short) >= 3:
+        yield "多页讲稿偏短，复核依据、解释与衔接 " + pages(short)
+    if len(sparse) >= 3:
+        yield "多页正文仅有短句，区分过渡页与缺少证据的页面 " + pages(sparse)
+    if len(labels) >= 4:
+        yield "居中短句构图反复出现，检查是否更适合图示或比较 " + pages(labels)
+    for matches in repeated.values():
+        if len(matches) >= 4 and matches != labels:
+            yield "全稿相同文字布局，检查比较目的 " + pages(matches)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Inspect a Japanese academic presentation")
     parser.add_argument("pptx_path")
@@ -321,7 +360,8 @@ def main():
             review.append(f"疑似模板化等宽卡片阵列（{card_n}张），建议改用开放式无框排布")
 
         notes_len = len("".join(spoken_text(slide).split()))
-        spoken += notes_len
+        if slide._element.get("show", "1").lower() not in ("0", "false", "off"):
+            spoken += notes_len
 
         ws_str = ""
         if idx <= len(pngs) and os.path.isfile(pngs[idx-1]):
@@ -353,6 +393,9 @@ def main():
             review_count += len(review)
             print(f"  P{idx:02d} 目视复核 | " + " | ".join(review))
     if not args.sample:
+        for message in editorial_review(prs):
+            print("整稿复核 |", message)
+            review_count += 1
         photos, _ = content_pages(prs)
         print("正文照片", len(photos), " ".join(f"P{i:02d}" for i in photos))
         if args.no_photo or args.no_table:
@@ -363,10 +406,16 @@ def main():
     if args.minutes is not None:
         duration = spoken / args.cpm
         status = "建议缩短讲稿" if duration > args.minutes else "请用试讲核对"
+        if duration < args.minutes * .65:
+            status = "明显短于计划，请核对讲解深度与停顿"
+            review_count += 1
         print(f"讲稿估时 {duration:.2f} 分钟（{spoken} 字 / {args.cpm:g} 字每分），净时限 {args.minutes:g} 分钟，{status}")
-    print(f"\n总提示数：{total_issues}（另有 {review_count} 项版式建议需目视复核）")
+    print(f"\n总提示数：{total_issues}（另有 {review_count} 项建议需人工复核）")
     return 1 if total_issues else 0
 
 
 if __name__ == "__main__":
+    import sys
+    if hasattr(sys.stdout, "reconfigure") and not sys.stdout.isatty():
+        sys.stdout.reconfigure(encoding="utf-8")
     raise SystemExit(main())

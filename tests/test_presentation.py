@@ -96,8 +96,8 @@ class PresentationTests(unittest.TestCase):
             ]
         }
         self.assertEqual(len(versions), 1)
-        self.assertEqual(list(sampler.CATALOG), [f"{i:02}" for i in range(1, 19)])
-        self.assertEqual(len({p["main"] for p in sampler.CATALOG.values()}), 18)
+        self.assertEqual(list(sampler.CATALOG), [f"{i:02}" for i in range(1, 13)])
+        self.assertEqual(len({p["main"] for p in sampler.CATALOG.values()}), 12)
         for key, ref in sampler.CATALOG.items():
             out = jp.get_palette(int(key))
             for field in ("main", "sub", "bg", "tint", "accent", "ink", "rule"):
@@ -105,7 +105,7 @@ class PresentationTests(unittest.TestCase):
                 self.assertRegex(out[field], r"^[0-9A-F]{6}$")
         self.assertEqual(jp.get_palette("08")["main"], "5A6E45")
         with self.assertRaises(ValueError):
-            jp.get_palette(19)
+            jp.get_palette(13)
 
     def test_sampler_and_shortlist(self):
         full, picks = self.path / "all.png", self.path / "four.png"
@@ -118,13 +118,13 @@ class PresentationTests(unittest.TestCase):
             "--unit",
             "回",
             "--recommend",
-            "18,8,12,01",
+            "07,8,12,01",
             "--recommended-out",
             picks,
         )
         for path, order, cols in (
             (full, list(sampler.CATALOG), 3),
-            (picks, ["18", "08", "12", "01"], 2),
+            (picks, ["07", "08", "12", "01"], 2),
         ):
             with Image.open(path) as im:
                 for n, key in enumerate(order):
@@ -164,7 +164,7 @@ class PresentationTests(unittest.TestCase):
             review.approve(d, "palette", "8")
         review.approve(d, "direction", "観察を中心に")
         with self.assertRaises(ValueError):
-            review.approve(d, "palette", "19")
+            review.approve(d, "palette", "13")
         review.approve(d, "palette", "8")
         self.assertEqual(review.history(d)[-1]["decision"], "08")
         with self.assertRaises(ValueError):
@@ -421,7 +421,7 @@ class PresentationTests(unittest.TestCase):
             [["区間", "内容"], ["駅", "乗換"]],
             [10, 18],
             [1.6, 1.6],
-            jp.get_palette(18),
+            jp.get_palette(11),
         )
         for c in shape.table.iter_cells():
             props = c._tc.get_or_add_tcPr()

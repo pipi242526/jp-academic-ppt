@@ -112,3 +112,12 @@ class AcademicTests(unittest.TestCase):
         prs.save(deck)
         record["anchors"][0]["slide"] = "１２３人"
         self.assertIn("P03 新增量值待核对 123人", self.check(source, deck, record))
+
+    def test_priorities_survive_paraphrase_but_not_omission(self):
+        source, deck, record = self.fixture()
+        record["priorities"] = [{"source": "時間帯", "terms": ["朝", "差を調べ"]}]
+        self.assertIn("重点 1 项", self.check(source, deck, record))
+        for terms in [["別資料"], ["朝と夕方の差", "住宅地"], []]:
+            record["priorities"][0]["terms"] = terms
+            with self.assertRaises(subprocess.CalledProcessError):
+                self.check(source, deck, record)

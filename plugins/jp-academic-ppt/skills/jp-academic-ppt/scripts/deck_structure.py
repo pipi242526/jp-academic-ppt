@@ -30,7 +30,7 @@ REFERENCES = {
 
 def _key(text):
     value = re.sub(r"\s+", "", unicodedata.normalize("NFKC", text))
-    return re.sub(r"^(?:第?\d+[.、:章節)]?)", "", value).rstrip("。:.")
+    return re.sub(r"^(?:第?\d+(?:[.、:)](?!\d)|章|節)|\d+$)", "", value).rstrip("。:.")
 
 
 def _text(shapes, width, height):
@@ -140,7 +140,9 @@ def _self_citation(slide):
 def spoken_text(slide):
     """Ignore metadata and source notes when counting the actual talk."""
     frame = slide.notes_slide.notes_text_frame if slide.has_notes_slide else None
-    return frame.text.partition("【出典】")[0].strip() if frame is not None else ""
+    if frame is None:
+        return ""
+    return re.split(r"【出典】|(?m:^─+\s*使用写真元ページ)", frame.text, maxsplit=1)[0].strip()
 
 
 def structural_issues(prs, *, sample=False, no_photo=False, no_table=False):
@@ -195,6 +197,15 @@ def structural_issues(prs, *, sample=False, no_photo=False, no_table=False):
             problems.append("P02 目录需列出3–5个不同的大项，每项一行")
         else:
             problems.extend(_page_issues(prs, slides[1]))
+            numbers = []
+            for slide in slides[2:-1]:
+                for shape in slide.shapes:
+                    if shape.name == "SlideTitle" and shape.has_text_frame:
+                        match = re.match(r"^(\d+)[.、]\s+", unicodedata.normalize("NFKC", shape.text))
+                        if match:
+                            numbers.append(int(match[1]))
+            if numbers and (min(numbers) < 1 or max(numbers) > len(items)):
+                problems.append("章节编号超出目录范围，检查正文和总结是否对应")
     heading, body = _parts(prs, slides[-2])
     if heading not in SUMMARY or not any(body):
         problems.append("倒数第二页须有总结标题和结论内容")
