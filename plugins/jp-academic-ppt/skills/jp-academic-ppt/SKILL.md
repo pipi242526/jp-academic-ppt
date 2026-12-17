@@ -2,10 +2,10 @@
 name: jp-academic-ppt
 description: >-
   制作、重做或质检日本大学课堂、实地调查、ゼミ和研究发表的原生可编辑 PPTX。
-  支持论文转发表、CF-R 精读、日语讲稿、18 套配色、样稿确认和版式检查。
+  论文转发表默认使用 CF-R 精读和学术写作，优先复用已有能力，缺项自动用内置版。支持日语发表、日语讲稿、18 套配色、样稿确认和版式检查。
 ---
 
-# JP Academic PPT v1.3 · 2026-12-17
+# JP Academic PPT v1.3.1 · 2026-12-17
 
 整稿固定为 **表紙 → 第 2 页独立「目次」（3～5 项）→ 正文 → 倒数第二页「まとめ」→ 末页「引用文献・参考文献リスト」**。全计入总页数。短发表、个人经历、重做和直接生成都保留。页数紧时精简正文。课程明文冲突时先说明差异请用户决定，助手不得擅自省略、合并或移位。
 
@@ -13,7 +13,7 @@ description: >-
 
 ## 1. 确认方向 ★停
 
-读[原材料与确认记录](references/creative-brief.md)，按[发表类型](references/presentation-types.md)选择主线。论文、研究报告和实地调查自动衔接可用的 CF-R 和学术写作。涉及数据、实拍或地图时查[证据与出典](references/academic-evidence.md)。按[视觉方向](references/style-profiles.md)给一项具体推荐。
+读[原材料与确认记录](references/creative-brief.md)，按[发表类型](references/presentation-types.md)选择主线。论文、文献、研究报告和实地调查默认先精读再写作。分别复用已有分析与可用技能，缺项自动执行[内置 CF-R](references/cf-r.md)和[内置写作](references/academic-writing.md)的对应部分。涉及数据、实拍或地图时查[证据与出典](references/academic-evidence.md)。按[视觉方向](references/style-profiles.md)给一项具体推荐。
 
 用原材料中的证据说明取舍，给出**日语目录及对应页段**。一次确认想要的样子、内容重点、具体调整，只补问影响制作的缺项。先停在方案。
 
@@ -29,7 +29,7 @@ description: >-
 
 ## 4. 制作整稿
 
-写 `0_场景卡与逐页文稿.md`，逐页列标题、视觉焦点与阅读顺序、上屏文字、图像、数据来源、页型和讲稿。套用已确认样稿的生成函数，按内容调整。用 [jp_pptlib.py](scripts/jp_pptlib.py) 制作原生对象，封面后调用 `add_agenda`，每页写入日语备注。交互流程用 `review.save`，直接生成先运行 `deck_structure.require_structure(prs)`。按发表场景准备时间分配及问答。
+写 `0_场景卡与逐页文稿.md`，逐页列标题、视觉焦点与阅读顺序、上屏文字、图像、数据来源、页型和讲稿。将关键主张及其证据定位随文稿保存在项目内。套用已确认样稿的生成函数，按内容调整。用 [jp_pptlib.py](scripts/jp_pptlib.py) 制作原生对象，封面后调用 `add_agenda`，每页写入日语备注。交互流程用 `review.save`，直接生成先运行 `deck_structure.require_structure(prs)`。按发表场景准备时间分配及问答。
 
 ## 5. 验收与交付
 
@@ -41,5 +41,6 @@ python3 scripts/check_jp_deck.py "$deck" "$preview"
 ```
 
 - 仅独立三页样稿在检查命令后加 `--sample`。修复渲染警告、检查错误并重跑。看总览及重点单页，复核左右重心、连续版式、日文换行、图表标注和溢出。可用时在 PowerPoint 复查实际放映。
+- 学术内容按[原文一致性检查](references/source-review.md)核对实际 PPTX 和原材料，检查数字、出处、亲身经历和推测语气。
 - 核对目录名称、页段与正文，结论与证据，备注与时间，图片、表格、图表、动画触发、文件名等本次要求。交付原生文件，说明总页数、目录、总结、文献页码及实测结果。标明仍需确认之处。
 - 查阅规则出处或遇到课程差异时再读[七校教材与适用范围](references/university-guidelines.md)。

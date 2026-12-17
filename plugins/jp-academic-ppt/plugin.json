@@ -1,8 +1,8 @@
 {
   "name": "jp-academic-ppt",
   "displayName": "日式学术去 AI 味 PPT",
-  "version": "1.3.0+20261217",
-  "description": "日本大学课堂、实地调查、ゼミ及研究发表 PPTX。独立运行，可衔接 CF-R 和学术写作。支持三步确认、18 套配色、日语讲稿及结构和版式检查。",
+  "version": "1.3.1+20261217",
+  "description": "日本大学课堂、实地调查、ゼミ及研究发表 PPTX。内置 CF-R 和学术写作，优先复用宿主已有能力。支持三步确认、18 套配色、日语讲稿及结构和版式检查。",
   "logo": "assets/logo.png",
   "author": {
     "name": "pipi242526",

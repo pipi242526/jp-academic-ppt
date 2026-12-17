@@ -2,7 +2,7 @@
 
 <img src="./plugins/jp-academic-ppt/assets/logo.png" alt="jp-academic-ppt icon" width="128" height="128" />
 
-# JP Academic PPT v1.3 · 2026-12-17
+# JP Academic PPT v1.3.1 · 2026-12-17
 
 **日本大学课堂、实地调查与研究发表的原生 PowerPoint 制作和质检**
 
@@ -12,8 +12,10 @@ Claude Code · Codex · Antigravity · Agent Skills
 
 ## 这一版的变化
 
-三个插件清单共用版本 `1.3.0+20261217`。后续更新同时递增版本并在末尾附发布日期。各工具读取同一个 [SKILL.md](plugins/jp-academic-ppt/skills/jp-academic-ppt/SKILL.md)，独立安装也能工作。可用时接入 CF-R 精读和学术写作。
+三个插件清单共用版本 `1.3.1+20261217`。后续更新同时递增版本并在末尾附发布日期。各工具读取同一个 [SKILL.md](plugins/jp-academic-ppt/skills/jp-academic-ppt/SKILL.md)，独立安装也能工作。
 
+- 论文、研究报告、实地调查默认使用 [CF-R](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/cf-r.md) 和[学术写作](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/academic-writing.md)。分别优先复用已启用的能力，缺项使用内置方法。无额外技能安装，无需全局配置。只改版式时跳过。详见[调用顺序](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/creative-brief.md)。
+- 增加[原文与成品复核](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/source-review.md)。可重用同一版材料的证据定位，按需检查 DOCX 或纯文本与 PPTX 的对应短语、版本、漏页和新增量值。语义、引用归属和图像另行检查。
 - 按[五种发表类型](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/presentation-types.md)规划正文，按需查阅[七校公开教材](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/university-guidelines.md)。
 - 区分本人观察、文献与推测，补全[照片、地图、调查和图表的出典](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/academic-evidence.md)。
 - 按[现场、审阅或兼顾模式](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/delivery-and-qa.md)安排备注、时长和独立问答稿。
