@@ -4,7 +4,7 @@ check_jp_deck.py — Automated QA scanner for Japanese academic PPTX decks.
 
 Checks:
 1. Out-of-bounds shapes
-2. Banned AI-slop shapes (ROUNDED_RECTANGLE)
+2. Banned AI-slop shapes (ROUNDED_RECTANGLE, decorative left-accent vertical bars, static >=3 equal card grids)
 3. Font uniformity, XML East-Asian font locking (theme + slides + charts), lang='ja-JP', minimum font size
 4. Raw \\n inside <a:t> (must use <a:br/> so PowerPoint never injects space_after mid-paragraph)
 5. Chart data-label collision check (clustered column bar width & overlap vs formatted label width)
@@ -89,6 +89,67 @@ def side_review(stats):
     if left >= .25 and left-right >= .20 and center > .63:
         return "左侧连续空白，重心偏右"
     return ""
+
+
+def detect_left_accent_bars(slide, height):
+    """Detect AI-slop decorative vertical accent strips (thin filled rectangles next to cards/text)."""
+    hits = []
+    for s in walk(slide.shapes):
+        if s.shape_type != MSO_SHAPE_TYPE.AUTO_SHAPE:
+            continue
+        if s.left is None or s.top is None or s.width is None or s.height is None:
+            continue
+        mid_y = (s.top + s.height / 2) / height
+        if not (0.14 <= mid_y <= 0.90):
+            continue
+        if s.has_text_frame and s.text.strip():
+            continue
+        try:
+            has_fill = (s.fill.type == 1)
+        except Exception:
+            has_fill = False
+        if not has_fill:
+            continue
+        w_cm, h_cm = s.width / CM, s.height / CM
+        if 0.04 <= w_cm <= 0.35 and h_cm >= 1.2 and (h_cm / max(w_cm, 0.01)) >= 6.0:
+            hits.append(s.name)
+    return hits
+
+
+def detect_card_grid(slide, height):
+    """Flag >=3 equal-sized static card containers (ignores connected process/route diagrams with arrows)."""
+    has_flow_connectors = False
+    boxes = []
+    for s in walk(slide.shapes):
+        if s.top is None or s.height is None or s.width is None:
+            continue
+        mid_y = (s.top + s.height / 2) / height
+        if not (0.14 <= mid_y <= 0.90):
+            continue
+        if s.shape_type in (MSO_SHAPE_TYPE.LINE, MSO_SHAPE_TYPE.FREEFORM):
+            has_flow_connectors = True
+            continue
+        if s.shape_type != MSO_SHAPE_TYPE.AUTO_SHAPE:
+            continue
+        try:
+            styled = (s.fill.type == 1) or (s.line.fill.type == 1)
+        except Exception:
+            styled = False
+        if not styled:
+            continue
+        w_cm, h_cm = s.width / CM, s.height / CM
+        if w_cm >= 3.5 and h_cm >= 2.2:
+            boxes.append((w_cm, h_cm, s.top / CM))
+    if has_flow_connectors or len(boxes) < 3:
+        return 0
+    for i, (w0, h0, _) in enumerate(boxes):
+        same = [
+            b for b in boxes
+            if abs(b[0] - w0) / w0 <= 0.10 and abs(b[1] - h0) / h0 <= 0.10
+        ]
+        if len(same) >= 3:
+            return len(same)
+    return 0
 
 
 def body_layout(slide, width, height):
@@ -255,6 +316,11 @@ def main():
             issues.append(f"存在原始\\n换行({raw_nl_count}处，PowerPoint会误加段后距，必须改用<a:br/>)")
         if missing_ea_runs:
             issues.append(f"文本缺少东亚字体a:ea({missing_ea_runs}处)")
+        for bar_name in detect_left_accent_bars(slide, H):
+            issues.append(f"违禁侧边强调色竖条：{bar_name}")
+        card_n = detect_card_grid(slide, H)
+        if card_n >= 3:
+            review.append(f"疑似模板化等宽卡片阵列（{card_n}张），建议改用开放式无框排布")
 
         notes_len = len(slide.notes_slide.notes_text_frame.text.strip()) if slide.has_notes_slide else 0
 

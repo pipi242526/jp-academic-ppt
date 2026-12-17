@@ -288,6 +288,38 @@ class PresentationTests(unittest.TestCase):
             props = c._tc.get_or_add_tcPr()
             self.assertEqual([e.tag.split("}")[-1] for e in props][:4], ["lnL", "lnR", "lnT", "lnB"])
 
+    def test_detects_left_accent_bar_and_card_grid(self):
+        pal = jp.get_palette("01")
+        # 1. Left accent vertical bar + 3 static equal-width cards -> both flagged
+        deck = jp.init_presentation()
+        s1 = deck.slides.add_slide(deck.slide_layouts[6])
+        jp.add_header(s1, "課題の整理", 1, pal)
+        jp.add_rect(s1, 2.2, 5.0, 0.16, 4.5, fill=pal["accent"], name="AccentBar1")
+        for i in range(3):
+            jp.add_rect(s1, 2.2 + i * 9.8, 5.0, 9.0, 6.0, fill=pal["tint"], name=f"Card_{i+1}")
+        jp.add_notes(s1, "テスト用のノートです。")
+        # 2. Connected 4-node process diagram with arrows -> NOT flagged as static card grid
+        s2 = deck.slides.add_slide(deck.slide_layouts[6])
+        jp.add_header(s2, "調査ルート", 2, pal)
+        for i in range(4):
+            jp.add_rect(s2, 2.2 + i * 7.4, 5.0, 6.4, 4.5, fill=pal["tint"], name=f"Node_{i+1}")
+            if i < 3:
+                jp.add_line(s2, 8.8 + i * 7.4, 7.25, 9.4 + i * 7.4, 7.25, color=pal["main"])
+        jp.add_notes(s2, "ルート図の説明です。")
+        # 3. Clean 3rd slide so --sample mode has 3 slides
+        s3 = deck.slides.add_slide(deck.slide_layouts[6])
+        jp.add_header(s3, "まとめ", 3, pal)
+        jp.add_textbox(s3, 2.2, 6.0, 26.0, 4.0, [{"runs": [("結論の要約", 24)]}])
+        jp.add_notes(s3, "まとめの説明です。")
+        file = self.path / "ai_slop.pptx"
+        deck.save(str(file))
+        with self.assertRaises(subprocess.CalledProcessError) as exc:
+            run_script("check_jp_deck", file, "--sample")
+        log = exc.exception.stdout
+        self.assertIn("违禁侧边强调色竖条：AccentBar1", log)
+        self.assertIn("疑似模板化等宽卡片阵列（3张）", log)
+        self.assertNotIn("P02 目视复核", log)
+
 
 if __name__ == "__main__":
     unittest.main()
