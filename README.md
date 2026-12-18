@@ -2,7 +2,7 @@
 
 <img src="./plugins/jp-academic-ppt/assets/logo.png" alt="jp-academic-ppt icon" width="128" height="128" />
 
-# JP Academic PPT v1.4.0 · 2026-12-18
+# JP Academic PPT v1.5.0 · 2026-12-18
 
 **日本大学课堂、实地调查与研究发表的原生 PowerPoint 制作和质检**
 
@@ -10,9 +10,13 @@ Claude Code · Codex · Antigravity · Agent Skills
 
 </div>
 
-## 这一版的变化
+## 更新与验证
 
-三个插件清单共用版本 `1.4.0+20261218`。后续更新同时递增版本并在末尾附发布日期。各工具读取同一个 [SKILL.md](plugins/jp-academic-ppt/skills/jp-academic-ppt/SKILL.md)，独立安装也能工作。
+修复整段文字在 Mac PowerPoint 中可能提前出现的问题。新增[参考稿对照、照片裁切检查、图表实图预览和放映测试](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/field-review.md)。Mac 可记录每次单击前后的目标区域，Windows 可选检查页序。基础制作无需安装 Office 自动化组件。
+
+## 制作流程
+
+三个插件清单共用版本 `1.5.0+20261218`。后续更新同时递增版本并在末尾附发布日期。各工具读取同一个 [SKILL.md](plugins/jp-academic-ppt/skills/jp-academic-ppt/SKILL.md)，独立安装也能工作。
 
 - 用参考稿判断页面密度与表达方式。正文先看观察、依据和解释，支持照片细节裁切、可编辑对照表、路线示意和嵌入 Excel 的图表。
 - 原文重点反查可发现整段经历遗漏。整稿检查增加跨页重复、短句过多、讲稿偏短及章节越号检查。人工复核负责语义和图像。

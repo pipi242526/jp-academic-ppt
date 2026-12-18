@@ -678,10 +678,11 @@ def add_click_animation(slide, shape, effect: str = "fade", is_graphic: bool = F
         f'</p:animEffect>'
         if effect == "fade" else ""
     )
+    # A whole-shape target needs the default build. allAtOnce can reveal text before click on Mac.
     bld_xml = (
         f'<p:bldGraphic spid="{spid}" grpId="0"><p:bldAsOne/></p:bldGraphic>'
         if is_graphic else
-        f'<p:bldP spid="{spid}" grpId="0" build="allAtOnce"/>'
+        f'<p:bldP spid="{spid}" grpId="0"/>'
     )
     timing_xml = f'''
     <p:timing xmlns:p="{P_NS}" xmlns:a="{A_NS}" xmlns:r="{R_NS}">

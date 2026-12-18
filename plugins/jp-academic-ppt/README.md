@@ -1,6 +1,8 @@
-# JP Academic PPT v1.4.0 · 2026-12-18
+# JP Academic PPT v1.5.0 · 2026-12-18
 
 日本大学课堂、实地调查、ゼミ、文献阅读和提案发表共用的 PowerPoint 插件。以用户的原始材料为准，保留个人经历、日语表达及课程规定。用日语备注说明每页内容，把观察和推测分开。[CF-R](skills/jp-academic-ppt/references/cf-r.md) 和[学术写作](skills/jp-academic-ppt/references/academic-writing.md) 已内置，优先复用宿主现有能力，按需补缺。
+
+修复整段文字在 Mac PowerPoint 中可能提前出现的问题。新增[参考稿对照、照片裁切检查、图表实图预览和放映测试](skills/jp-academic-ppt/references/field-review.md)。Mac 可记录每次单击前后的目标区域，Windows 可选检查页序。基础制作无需安装 Office 自动化组件。
 
 ## 安装与使用
 
