@@ -201,7 +201,10 @@ def main():
     parser.add_argument("--cpm", type=float, default=300, help="Estimated spoken Japanese characters per minute")
     parser.add_argument("--no-photo", action="store_true", help="User explicitly waived photos")
     parser.add_argument("--no-table", action="store_true", help="User explicitly waived tables")
+    parser.add_argument("--chapter-pages", nargs="+", help="Physical ranges, e.g. 3-4 5-8 9")
     args = parser.parse_args()
+    if args.sample and args.chapter_pages:
+        parser.error("Chapter ranges apply to a complete deck only")
     if any(not math.isfinite(v) or v <= 0 for v in (args.minutes, args.cpm) if v is not None):
         parser.error("Use positive finite minutes and characters per minute")
     if args.sample and args.minutes is not None:
@@ -215,7 +218,8 @@ def main():
 
     print(f"# 日式 PPT 自动质检报告：{os.path.basename(pptx_path)}")
     print(f"总页数：{len(prs.slides)}  尺寸：{W/CM:.2f} × {H/CM:.2f} cm\n")
-    errors = structural_issues(prs, sample=args.sample, no_photo=args.no_photo, no_table=args.no_table)
+    errors = structural_issues(prs, sample=args.sample, no_photo=args.no_photo, no_table=args.no_table,
+                               chapter_pages=args.chapter_pages)
     print("检查范围：三页样稿（非整稿验收）" if args.sample else "检查范围：完整发表稿")
     for message in errors:
         print(f"[结构] {message}")

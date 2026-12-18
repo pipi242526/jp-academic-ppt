@@ -19,10 +19,10 @@ python3 scripts/style_review.py "$ref" "$comparison" --deck "$deck"
 
 ```bash
 python3 scripts/office_preview.py "$deck" "$static"
-python3 scripts/check_jp_deck.py "$deck" "$static"
+python3 scripts/check_jp_deck.py "$deck" "$static" --chapter-pages 3-4 5-7 8-10
 ```
 
-此选项需要 LibreOffice 和 pypdfium2，独立配置导出整稿。缺少依赖时用桌面 PowerPoint 导出并按 s01.png、s02.png 顺序保存。检查换行、图例、标签、轴和字体。静态导出仅验证布局。
+将示例页段替换为整稿的实际规划。此选项需要 LibreOffice 和 pypdfium2，独立配置导出整稿。缺少依赖时用桌面 PowerPoint 导出并按 s01.png、s02.png 顺序保存。检查换行、图例、标签、轴和字体。静态导出仅验证布局。
 
 ## 3. 单击放映
 

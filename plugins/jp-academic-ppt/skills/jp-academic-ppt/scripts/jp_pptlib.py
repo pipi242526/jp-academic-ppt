@@ -12,6 +12,7 @@ Features:
 """
 import json
 import math
+from chapters import chapter_title, page_plan
 from pathlib import Path
 from PIL import Image, ImageOps
 from io import BytesIO
@@ -442,6 +443,10 @@ def add_textbox(slide, x, y, w, h, paragraphs, align=PP_ALIGN.LEFT, anchor=MSO_A
 
 def add_header(slide, title: str, page_num: int, pal: dict, citation: str = None, title_pt: float = 28):
     """Standard Japanese minimal header (no top-right badge) + unified bottom footer (left citation, right plain page)."""
+    prs = slide.part.package.presentation_part.presentation
+    chapter = getattr(prs, "_jp_chapters", {}).get(page_num)
+    if chapter is not None:
+        title = chapter_title(title, chapter)
     set_slide_bg(slide, pal["bg"])
     add_textbox(
         slide, MARGIN_X, 0.85, CW, 1.55,
@@ -485,7 +490,7 @@ def add_cover(prs: Presentation, title_lines: list, meta_lines: list, pal: dict,
 
 
 def add_agenda(prs, items, pal, notes, *, pages=None):
-    """Render chapter numbers and titles only. Legacy pages are accepted for planning."""
+    """Render chapter numbers and titles only. Use pages for automatic body numbering, without a visible page column."""
     if len(prs.slides) != 1:
         raise ValueError("Add the agenda immediately after the cover.")
     labels = [str(item).strip() for item in items]
@@ -499,6 +504,8 @@ def add_agenda(prs, items, pal, notes, *, pages=None):
         raise ValueError("Supply one page label per entry.")
     if not notes or not notes.strip():
         raise ValueError("Explain the flow of the talk in the notes.")
+    if pages is not None:
+        prs._jp_chapters = page_plan(pages)
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     add_header(slide, "目次", 2, pal)
     gap = min(3.35, 11.8 / len(labels))
