@@ -1,6 +1,16 @@
-# 参考稿对照与放映
+# 质检与放映
 
-从技能目录执行命令，输出目录每次使用新路径。仅处理可信的本地文件。照片、参考稿、画面和记录留在项目内，发布插件时只带通用代码和合成测试。
+先看参考稿的节奏和版式，再核对三页样稿和成品。各版预览分目录，图片命名 s01.png、s02.png 等，按文件里的实际顺序排列。项目目录留在工作区。
+
+```bash
+python3 scripts/render_pptx_pil.py "$deck" "$preview" "$overview"
+python3 scripts/check_jp_deck.py "$deck" "$preview" --project "$project" --record
+```
+
+- 三页样稿另加 `--sample`。用户点名替换默认页时先在项目计划设置 `--custom-sample`。正文页保留正式页码和章号，加入照片或表格豁免仅凭用户的明确选择。整稿仍须独立验收。
+- 只检查文件时省去 `--record`。已登记的同目录稿件自动读取项目规则，子目录或外部副本指定 `--project`。仅项目内文件可记录检查摘要和校验值。独立文件省去两个选项，必要时传入实际 `--chapter-pages`。
+- 硬性错误修复后重新检查。查看每页实图，重点看换章、折行、左右重心、连续版式和图片细节。与批准版本比对的范围为三页对应的文字、字号和显式颜色、照片、表格、图表及主要位置。备注、来源及其他页的含义另按[证据核对](evidence.md)复查。
+- 新版批准记录包含样稿逐页指纹。旧批准保留文件校验，首次重做样稿时再按新规则核对。检查报告中的预览标记表示已传入预览目录，逐页缺图会单独报错。
 
 ## 1. 对照参考稿
 
@@ -19,10 +29,10 @@ python3 scripts/style_review.py "$ref" "$comparison" --deck "$deck"
 
 ```bash
 python3 scripts/office_preview.py "$deck" "$static"
-python3 scripts/check_jp_deck.py "$deck" "$static" --chapter-pages 3-4 5-7 8-10
+python3 scripts/check_jp_deck.py "$deck" "$static"
 ```
 
-将示例页段替换为整稿的实际规划。此选项需要 LibreOffice 和 pypdfium2，独立配置导出整稿。缺少依赖时用桌面 PowerPoint 导出并按 s01.png、s02.png 顺序保存。检查换行、图例、标签、轴和字体。静态导出仅验证布局。
+office_preview.py 需要 LibreOffice 和 pypdfium2，独立配置导出整稿。缺少依赖时用桌面 PowerPoint 导出并按 s01.png、s02.png 顺序保存。检查换行、图例、标签、轴和字体。静态导出仅验证布局。
 
 ## 3. 单击放映
 

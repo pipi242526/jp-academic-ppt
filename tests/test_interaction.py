@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 import json
 import unittest
 
-from test_presentation import complete, demo, review, run_script
+from test_presentation import complete, sample_deck, review, run_script
 
 
 class InteractionTests(unittest.TestCase):
@@ -20,7 +20,7 @@ class InteractionTests(unittest.TestCase):
     def prepare(self):
         review.approve(self.root, "direction", "field study")
         review.approve(self.root, "palette", "09")
-        review.save(demo(3), self.root, self.deck.name, "sample")
+        review.save(sample_deck("09"), self.root, self.deck.name, "sample")
 
     def test_three_cards_restart_and_save(self):
         for step, args, selection in [
@@ -29,7 +29,7 @@ class InteractionTests(unittest.TestCase):
             ("sample", ["--deck", self.deck], 0),
         ]:
             if step == "sample":
-                review.save(demo(3), self.root, self.deck.name, "sample")
+                review.save(sample_deck("09"), self.root, self.deck.name, "sample")
             status = self.cli("prompt", step, *args)
             card = status["pending"]
             self.assertEqual(status["next"], step)
@@ -40,13 +40,13 @@ class InteractionTests(unittest.TestCase):
             # Simulate a native host delivering a label only after user input.
             self.assertTrue(all(isinstance(s, str) and s for s in q["options"]))
             with self.assertRaises(ValueError):
-                review.save(complete(), self.root, "early.pptx", "final")
+                review.save(complete(palette="09"), self.root, "early.pptx", "final")
             self.assertFalse((self.root / "early.pptx").exists())
             status = self.cli("answer", card["id"], q["options"][selection])
             self.assertIsNone(status["pending"])
         self.assertEqual(status["next"], "final")
         self.assertEqual(status["confirmed"][1]["colors"]["main"], "405E7C")
-        review.save(complete(), self.root, "ready.pptx", "final")
+        review.save(complete(palette="09"), self.root, "ready.pptx", "final")
         self.assertTrue((self.root / "ready.pptx").exists())
 
     def test_wait_blocks_default_repeat_skip_and_early_sample(self):
@@ -124,7 +124,7 @@ class InteractionTests(unittest.TestCase):
     def test_changed_after_display(self):
         self.prepare()
         req = review.prompt(self.root, "sample", deck=self.deck)
-        changed = demo(3)
+        changed = sample_deck("09")
         changed.slides[2].notes_slide.notes_text_frame.text = "updated"
         changed.save(self.deck)
         with self.assertRaisesRegex(ValueError, "changed"):

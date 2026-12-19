@@ -1,5 +1,8 @@
 """Inspect deck structure, fonts, native objects, page balance and optional speech timing."""
 import math
+from pathlib import Path
+import review as workflow
+from chapters import page_plan
 from PIL import Image
 import argparse, os, re, glob, zipfile
 from deck_structure import content_pages, spoken_text, structural_issues
@@ -201,10 +204,11 @@ def main():
     parser.add_argument("--cpm", type=float, default=300, help="Estimated spoken Japanese characters per minute")
     parser.add_argument("--no-photo", action="store_true", help="User explicitly waived photos")
     parser.add_argument("--no-table", action="store_true", help="User explicitly waived tables")
+    parser.add_argument("--project", type=Path)
+    parser.add_argument("--record", action="store_true", help="Save QA summary in project")
+    parser.add_argument("--custom-sample", action="store_true", help="User chose alternative sample pages")
     parser.add_argument("--chapter-pages", nargs="+", help="Physical ranges, e.g. 3-4 5-8 9")
     args = parser.parse_args()
-    if args.sample and args.chapter_pages:
-        parser.error("Chapter ranges apply to a complete deck only")
     if any(not math.isfinite(v) or v <= 0 for v in (args.minutes, args.cpm) if v is not None):
         parser.error("Use positive finite minutes and characters per minute")
     if args.sample and args.minutes is not None:
@@ -218,8 +222,25 @@ def main():
 
     print(f"# 日式 PPT 自动质检报告：{os.path.basename(pptx_path)}")
     print(f"总页数：{len(prs.slides)}  尺寸：{W/CM:.2f} × {H/CM:.2f} cm\n")
-    errors = structural_issues(prs, sample=args.sample, no_photo=args.no_photo, no_table=args.no_table,
-                               chapter_pages=args.chapter_pages)
+    try:
+        root, data = workflow.for_deck(pptx_path, args.project)
+        if args.project and not (args.project / workflow.STATE).is_file():
+            parser.error("Missing project record")
+        if args.record and (not root or not Path(pptx_path).resolve().is_relative_to(root)):
+            parser.error("--record requires a file within a project")
+        options = workflow.rules(data, args.sample) if data else {}
+        if args.chapter_pages:
+            plan = page_plan(args.chapter_pages)
+            if options.get("chapter_pages") and plan != page_plan(options["chapter_pages"]):
+                parser.error("章节页段与项目记录不符")
+            options["chapter_pages"] = args.chapter_pages
+        for name in ("no_photo", "no_table", "custom_sample"):
+            if getattr(args, name):
+                options[name] = True
+            setattr(args, name, options.get(name, False))
+        errors = structural_issues(prs, sample=args.sample, **options)
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
     print("检查范围：三页样稿（非整稿验收）" if args.sample else "检查范围：完整发表稿")
     for message in errors:
         print(f"[结构] {message}")
@@ -415,6 +436,8 @@ def main():
             review_count += 1
         print(f"讲稿估时 {duration:.2f} 分钟（{spoken} 字 / {args.cpm:g} 字每分），净时限 {args.minutes:g} 分钟，{status}")
     print(f"\n总提示数：{total_issues}（另有 {review_count} 项建议需人工复核）")
+    if args.record:
+        workflow.record_check(root, pptx_path, total_issues, review_count, bool(png_dir))
     return 1 if total_issues else 0
 
 

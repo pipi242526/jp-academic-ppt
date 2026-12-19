@@ -8,3 +8,4 @@ __pycache__/
 .jp-academic-ppt.json
 .jp-academic-ppt.tmp
 .ruff_cache/
+.jp-academic-ppt.pending.json

@@ -1,5 +1,7 @@
 """Structural checks shared by final saves and independent PPTX inspection."""
 
+import hashlib
+import json
 import re
 import unicodedata
 
@@ -92,12 +94,12 @@ def is_photo(s):
     )
 
 
-def content_pages(prs):
+def content_pages(prs, sample=False):
     photos, tables = [], []
     for i, slide in enumerate(prs.slides, 1):
         if (
-            i <= 2
-            or i > len(prs.slides) - 2
+            (not sample and (i <= 2 or i > len(prs.slides) - 2))
+            or (sample and _page(_visible(prs, slide)) < 3)
             or slide._element.get("show", "1") in ("0", "false", "off")
         ):
             continue
@@ -213,7 +215,98 @@ def spoken_text(slide):
     return re.split(r"【出典】|(?m:^─+\s*使用写真元ページ)", frame.text, maxsplit=1)[0].strip()
 
 
-def structural_issues(prs, *, sample=False, no_photo=False, no_table=False, chapter_pages=None):
+def _visible(prs, slide):
+    return list(_content(slide.shapes, prs.slide_width, prs.slide_height))
+
+
+def _page(shapes):
+    labels = [s.text.strip() for s in shapes if s.name == "PageNumber" and s.has_text_frame]
+    if not labels and not any(s.name == "SlideTitle" for s in shapes):
+        return 1
+    return int(labels[0]) if len(labels) == 1 and re.fullmatch(r"\d{1,4}", labels[0]) else 0
+
+
+def _signature(shapes, page):
+    """Use visible content and geometry, ignoring IDs, notes and ZIP metadata."""
+    parts = []
+    for s in shapes:
+        if s.name in ("PageNumber", "SlideCitation") or s.name.startswith("PhotoCredit"):
+            continue
+        if s.has_text_frame and s.text.strip():
+            value = ["text", " ".join(s.text.split()),
+                     s._element.xpath(".//a:rPr/a:solidFill/a:srgbClr/@val")[:1],
+                     s._element.xpath(".//a:rPr/@sz")[:1]]
+        elif is_photo(s):
+            value = ["photo", s.image.sha1, [round(x, 3) for x in
+                     (s.crop_left, s.crop_top, s.crop_right, s.crop_bottom)]]
+        elif s.has_table:
+            value = ["table", [c.text for c in s.table.iter_cells()]]
+        elif s.has_chart:
+            value = ["chart", str(s.chart.chart_type), [list(v.values) for v in s.chart.series]]
+        else:
+            continue
+        parts.append([value, [round(v / 36000) for v in (s.left, s.top, s.width, s.height)]])
+    key = json.dumps(sorted(parts, key=str), ensure_ascii=False)
+    return dict(page=page, digest=hashlib.sha256(key.encode()).hexdigest())
+
+
+def sample_signature(prs):
+    return [_signature(shapes, _page(shapes)) for shapes in
+            (_visible(prs, slide) for slide in prs.slides)]
+
+
+def _sample_issues(prs, pages, custom):
+    try:
+        plan = page_plan(pages) if pages else {}
+    except ValueError as exc:
+        return [str(exc)]
+    seen = set()
+    errors = []
+    for i, slide in enumerate(prs.slides, 1):
+        shapes = _visible(prs, slide)
+        n = _page(shapes)
+        if not n or n in seen:
+            errors.append(f"样稿第{i}张缺少正式页码或页码重复")
+            continue
+        seen.add(n)
+        if n == 1:
+            if i != 1 or not _parts(prs, slide)[0] or any(s.name == "SlideTitle" for s in shapes):
+                errors.append("样稿封面位置或标题错误")
+            continue
+        titles = [s.text for s in shapes if s.has_text_frame and s.name == "SlideTitle"]
+        if len(titles) != 1 or not titles[0].strip():
+            errors.append(f"P{n:02} 缺少唯一可见的页标题")
+            continue
+        text = titles[0]
+        key = _key(text)
+        if custom and ((n == 2 and key in OUTLINE) or
+                       (n not in plan and (key in SUMMARY or key.removesuffix("リスト") in REFERENCES))):
+            if NUMBER_LIKE.match(text) and (plan or key not in SUMMARY):
+                errors.append(f"P{n:02} 应去掉章节编号")
+            if n == 2:
+                errors.extend(_page_issues(prs, slide))
+            continue
+        match = CHAPTER_PREFIX.match(text)
+        if not match or NUMBER_LIKE.match(unicodedata.normalize("NFKC", text[match.end():])):
+            errors.append(f"P{n:02} 缺少章节编号或格式错误")
+        elif n < 3 or (plan and plan.get(n) != int(match[1])):
+            errors.append(f"P{n:02} 与目录页段不符")
+    if not custom and 1 not in seen:
+        errors.append("默认样稿须含封面")
+    return errors
+
+
+def _palette_issue(shapes, palette):
+    for s in shapes:
+        if s.name == "SlideTitle" or s.name.startswith("AgendaNumber_"):
+            rgb = s._element.xpath(".//a:rPr/a:solidFill/a:srgbClr/@val")
+            if rgb and rgb[0].upper() != palette["ink" if s.name == "SlideTitle" else "main"]:
+                return True
+    return False
+
+
+def structural_issues(prs, *, sample=False, no_photo=False, no_table=False, chapter_pages=None,
+                      palette=None, custom_sample=False, approved=None):
     """Samples are selections of three pages, never a short final deck."""
     slides = list(prs.slides)
     if sample and len(slides) != 3:
@@ -222,21 +315,29 @@ def structural_issues(prs, *, sample=False, no_photo=False, no_table=False, chap
         return ["完整稿须含封面、第2页目录、正文、总结及末页文献"]
     problems = []
     for i, slide in enumerate(slides, 1):
+        if slide._element.get("show", "1").lower() in ("0", "false", "off"):
+            problems.append(f"P{i:02d} 页面被隐藏")
+        if palette and _palette_issue(_visible(prs, slide), palette):
+            problems.append(f"P{i:02d} 标题或目录颜色与已选配色不符")
         if _self_citation(slide):
             problems.append(f"P{i:02d} 删除本人原稿自引，保留真实外部出处")
         if not spoken_text(slide):
             problems.append(f"P{i:02d} 缺少日语讲稿")
+    if not (sample and custom_sample):
+        photos, tables = content_pages(prs, sample)
+        if not no_photo and not photos:
+            problems.append("正文缺少实景照片（嵌入图片，命名 Photo_地点）")
+        if not no_table and not tables:
+            problems.append("正文缺少有内容的可编辑原生表格")
+        if sample and not no_photo and not no_table and photos and tables and len(set(photos + tables)) < 2:
+            problems.append("默认样稿请分别选取照片页和表格页")
     if sample:
-        return problems
-
-    photos, tables = content_pages(prs)
-    if not no_photo and not photos:
-        problems.append("正文缺少实景照片（嵌入图片，命名 Photo_地点）")
-    if not no_table and not tables:
-        problems.append("正文缺少有内容的可编辑原生表格")
-    for i in (0, 1, len(slides) - 2, len(slides) - 1):
-        if slides[i]._element.get("show", "1").lower() in ("0", "false", "off"):
-            problems.append(f"P{i + 1:02d} 页面被隐藏")
+        return problems + _sample_issues(prs, chapter_pages, custom_sample)
+    for expected in approved or []:
+        n = expected["page"]
+        shapes = _visible(prs, slides[n-1]) if 1 <= n <= len(slides) else []
+        if not shapes or _page(shapes) != n or _signature(shapes, n) != expected:
+            problems.append(f"P{n:02} 与已确认样稿的内容或版式不符，请核对或重新确认")
     if not any(
         any(
             shape.has_table
@@ -275,7 +376,7 @@ def structural_issues(prs, *, sample=False, no_photo=False, no_table=False, chap
     return problems
 
 
-def require_structure(prs, *, sample=False, no_photo=False, no_table=False, chapter_pages=None):
-    issues = structural_issues(prs, sample=sample, no_photo=no_photo, no_table=no_table, chapter_pages=chapter_pages)
+def require_structure(prs, **options):
+    issues = structural_issues(prs, **options)
     if issues:
         raise ValueError(" / ".join(issues))

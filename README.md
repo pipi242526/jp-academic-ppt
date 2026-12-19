@@ -2,7 +2,7 @@
 
 <img src="./plugins/jp-academic-ppt/assets/logo.png" alt="jp-academic-ppt icon" width="128" height="128" />
 
-# JP Academic PPT v1.5.2 · 2026-12-19
+# JP Academic PPT v1.6.0 · 2026-12-19
 
 **日本大学课堂、实地调查与研究发表的原生 PowerPoint 制作和质检**
 
@@ -10,29 +10,13 @@ Claude Code · Codex · Antigravity · Agent Skills
 
 </div>
 
-## 更新与验证
+## v1.6.0 · 2026-12-19
 
-**v1.5.2** 制作方向、配色和三页样稿按顺序用宿主原生选项卡确认。每次等用户回复，本次任务中已指定的选择直接沿用。缺少选项工具时展示编号选项，同样停下等待。
+三端共用同一份[技能入口](plugins/jp-academic-ppt/skills/jp-academic-ppt/SKILL.md)，清单版本为 `1.6.0+20261219`。方向、配色和样稿分别用原生选项确认，已指定的直接沿用。当前工具只有聊天时显示编号选项，等待回复。
 
-**v1.5.1** 按目录页段给正文标题自动加章号。整稿检查逐页拦截漏号、跳号、倒序、格式混用和越界。传入 `--chapter-pages` 可核对换章位置。目录不显示页段，总结仅在目录列出时编号。
-
-修复整段文字在 Mac PowerPoint 中可能提前出现的问题。新增[参考稿对照、照片裁切检查、图表实图预览和放映测试](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/field-review.md)。Mac 可记录每次单击前后的目标区域，Windows 可选检查页序。基础制作无需安装 Office 自动化组件。
-
-## 制作流程
-
-三个插件清单共用版本 `1.5.2+20261219`。后续更新同时递增版本并在末尾附发布日期。各工具读取同一个 [SKILL.md](plugins/jp-academic-ppt/skills/jp-academic-ppt/SKILL.md)，独立安装也能工作。
-
-- 用参考稿判断页面密度与表达方式。正文先看观察、依据和解释，支持照片细节裁切、可编辑对照表、路线示意和嵌入 Excel 的图表。
-- 原文重点反查可发现整段经历遗漏。整稿检查增加跨页重复、短句过多、讲稿偏短及章节编号检查。人工复核负责语义和图像。
-- 12 套配色使用同一目录，验证正文、表头与强调色的对比度。旧的 13–18 号按[迁移说明](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/palettes.md)处理。
-- 整稿默认在正文插入与论点相关的真实照片和原生可编辑表格。仅在用户明确取消相应项目时豁免。没有数量数据时用有依据的文字对照表。
-- 「目次」只列编号与标题，保留右下角页码。个人观察无需反复标注自己的原稿。外部图片、数据和引文按需署名。
-- 论文、研究报告、实地调查默认使用 [CF-R](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/cf-r.md) 和[学术写作](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/academic-writing.md)。分别优先复用已启用的能力，缺项使用内置方法。无额外技能安装，无需全局配置。只改版式时跳过。详见[调用顺序](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/creative-brief.md)。
-- 增加[原文与成品复核](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/source-review.md)。可重用同一版材料的证据定位，按需检查 DOCX 或纯文本与 PPTX 的对应短语、版本、漏页和新增量值。语义、引用归属和图像另行检查。
-- 按[五种发表类型](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/presentation-types.md)规划正文，按需查阅[七校公开教材](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/university-guidelines.md)。
-- 区分本人观察、文献与推测，补全[照片、地图、调查和图表的出典](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/academic-evidence.md)。
-- 按[现场、审阅或兼顾模式](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/delivery-and-qa.md)安排备注、时长和独立问答稿。
-- 原生对象支持同页多个点击动画。预览逐页合成总览，保留目录中的其他图片。检查脚本报告原生表格、图表和点击效果所在页。
+- 一份项目记录保存要求、页段、待答问题、选择、样稿校验值与检查摘要。调整内容保留配色，换色后重审样稿。
+- 样稿提前检查章号、照片和表格。整稿重读时按已登记的页段及样稿复核对应页面。隐藏页逐页报告。见[质检与放映](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/quality-check.md)。
+- 论文和实地报告复用已有 CF-R 与学术写作，缺项由内置方法补齐。[按需读取](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/workflow.md)的指南整合为 8 份，保留 12 套配色、七校教材和原文复核。
 
 ## 效果一览
 
@@ -127,15 +111,15 @@ python3 -m pip install "python-pptx>=1.0" "pillow>=10"
 
 ## 工作流程
 
-整稿固定为 **表紙 → 第 2 页独立目次（3～5 项）→ 正文 → まとめ → 末页参考文献**。短发表也保留目录。三页样稿仅用于审阅版式。[高校教材与具体约定](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/jp-academic-standards.md)。
+整稿固定为 **表紙 → 第 2 页独立目次（3～5 项）→ 正文 → まとめ → 末页参考文献**。短发表也保留目录。三页样稿用于审阅内容与版式。[高校教材与具体约定](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/academic-standards.md)。
 
 1. **确认方向**。规划章节、照片和表格位置，页段仅用于制作。阅读原始材料，提出内容取舍、视觉建议和需要调整的细节，等待用户回应。
 2. **确认配色**。给出 4 套推荐和 12 套总览，也支持重新推荐、照片取色、参考稿取色和自定义颜色。
-3. **确认样稿**。先交封面、代表性图文页和证据页。用户要求调整时修改样稿，确认后再制作全稿。
+3. **确认样稿**。默认先交封面、照片页和原生表格页。用户要求调整时修改样稿，确认后再制作全稿。
 4. **制作**。编写逐页文稿，基于通过的样稿生成原生可编辑的 `.pptx`。
 5. **检查**。样稿和成品均渲染预览、检查版式及内容，再核对实际文件。
 
-用户可明确指定跳过哪些步骤。单独质检、局部调整按指定范围执行。交互流程用项目中的 `.jp-academic-ppt.json` 记录简短的决定和样稿校验值。调整方案后复核受影响的选择，保留仍适用的明确要求。见[具体用法](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/creative-brief.md)。
+用户可明确指定跳过哪些步骤。单独质检、局部调整按指定范围执行。交互流程用项目中的 `.jp-academic-ppt.json` 记录简短的决定和样稿校验值。调整方案后复核受影响的选择，保留仍适用的明确要求。见[具体用法](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/workflow.md)。
 
 ### 检查已有文件
 
@@ -146,7 +130,7 @@ python3 scripts/render_pptx_pil.py "$deck" "$preview" "$overview"
 python3 scripts/check_jp_deck.py "$deck" "$preview" --minutes 8 --cpm 300
 ```
 
-默认用 `add_photo` 标记正文照片。核对旧稿时，若实拍图缺少 `Photo_` 或「写真」标记，先核实图片内容。仅在用户明确要求去掉相应元素时使用 `--no-photo` 或 `--no-table`，与保存参数保持一致。详见[素材规则](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/academic-evidence.md)。
+默认用 `add_photo` 标记正文照片。核对旧稿时，若实拍图缺少 `Photo_` 或「写真」标记，先核实图片内容。仅在用户明确要求去掉相应元素时使用 `--no-photo` 或 `--no-table`，与保存参数保持一致。详见[素材规则](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/evidence.md)。
 
 ### 常用请求
 

@@ -78,11 +78,13 @@ class ReleaseTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "test.pptx"
             deck.save(path)
-            result = subprocess.check_output(
+            result = subprocess.run(
                 [sys.executable, SCRIPTS / "check_jp_deck.py", path, "--no-photo", "--minutes", "8"],
-                env=dict(os.environ, PYTHONIOENCODING="cp932")
+                capture_output=True, env=dict(os.environ, PYTHONIOENCODING="cp932")
             )
-            self.assertIn("明显短于计划", result.decode("utf-8"))
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("P03 页面被隐藏", result.stdout.decode("utf-8"))
+            self.assertIn("明显短于计划", result.stdout.decode("utf-8"))
 
     def test_color_frequency_and_numeric_table(self):
         deck = jp.init_presentation()

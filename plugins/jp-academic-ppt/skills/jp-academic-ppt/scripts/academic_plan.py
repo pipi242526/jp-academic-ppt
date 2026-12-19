@@ -43,7 +43,7 @@ def plan(paths=(), *, task="academic"):
             ref = skills[key] / "references" / filename
             if readable(ref):
                 return {"provider": key, "entry": str(skills[key] / "SKILL.md"), "reference": str(ref)}
-        fallback = BUILTIN / ("cf-r.md" if key == "academic-study" else "academic-writing.md")
+        fallback = BUILTIN / ("academic-reading.md" if key == "academic-study" else "academic-writing.md")
         if not readable(fallback):
             raise FileNotFoundError(fallback)
         return {"provider": "builtin", "reference": str(fallback)}

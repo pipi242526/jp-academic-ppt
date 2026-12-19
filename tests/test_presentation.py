@@ -40,9 +40,9 @@ def demo(pages):
     return deck
 
 
-def complete(photo=True, table=True):
+def complete(photo=True, table=True, palette="08"):
     deck = jp.init_presentation()
-    pal = jp.get_palette("08")
+    pal = jp.get_palette(palette)
     jp.add_cover(deck, ["駅前の人の流れ"], ["地域研究ゼミ"], pal, "駅前の様子について報告します。")
     jp.add_agenda(
         deck,
@@ -73,6 +73,13 @@ def complete(photo=True, table=True):
         jp.add_three_line_table(
             deck.slides[3], 5, 10.6, 23, [["時刻", "方向"], ["朝", "駅へ"]], [9, 14], [1.6, 1.6], pal
         )
+    return deck
+
+
+def sample_deck(palette="08", **kwargs):
+    deck = complete(palette=palette, **kwargs)
+    for i in (5, 4, 1):
+        del deck.slides._sldIdLst[i]
     return deck
 
 
@@ -171,7 +178,7 @@ class PresentationTests(unittest.TestCase):
             review.save(demo(4), d, "early.pptx", "final")
         with self.assertRaises(ValueError):
             review.save(demo(4), d, "long.pptx", "sample")
-        review.save(demo(3), d, "draft.pptx", "sample")
+        review.save(sample_deck(), d, "draft.pptx", "sample")
         with self.assertRaises(ValueError):
             review.check(d, "final")
         review.approve(d, "sample", "承認", d / "draft.pptx")
@@ -184,7 +191,7 @@ class PresentationTests(unittest.TestCase):
         self.assertFalse((d / "missing.pptx").exists())
         review.save(complete(), d, "approved.pptx", "final")
         self.assertEqual(len(Presentation(str(d / "approved.pptx")).slides), 6)
-        changed = demo(3)
+        changed = sample_deck()
         changed.slides[1].shapes.add_textbox(Cm(1), Cm(5), Cm(8), Cm(2)).text = "変更"
         changed.save(str(d / "draft.pptx"))
         with self.assertRaises(ValueError):
@@ -299,7 +306,7 @@ class PresentationTests(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError) as exc:
             run_script("check_jp_deck", file)
         self.assertIn("P02 必须", exc.exception.stdout)
-        demo(3).save(str(file))
+        sample_deck().save(str(file))
         self.assertIn("三页样稿", run_script("check_jp_deck", file, "--sample"))
         with self.assertRaises(subprocess.CalledProcessError):
             run_script("check_jp_deck", file)

@@ -1,7 +1,7 @@
 {
   "name": "jp-academic-ppt",
   "displayName": "日式学术去 AI 味 PPT",
-  "version": "1.5.2+20261219",
+  "version": "1.6.0+20261219",
   "description": "日本大学课堂、实地调查、ゼミ及研究发表 PPTX。内置 CF-R 和学术写作，优先复用宿主已有能力。默认加入实景照片和原生表格，支持三步交互确认、12 套配色、日语讲稿和质检。",
   "logo": "assets/logo.png",
   "author": {

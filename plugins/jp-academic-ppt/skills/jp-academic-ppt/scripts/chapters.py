@@ -35,3 +35,14 @@ def chapter_title(text, chapter):
     if NUMBER_LIKE.match(unicodedata.normalize("NFKC", text.strip())):
         raise ValueError(f"标题编号格式错误或与第 {chapter} 章冲突：{text}")
     return f"{chapter}. {text.strip()}"
+
+
+def ranges(plan):
+    """Compact the helper's page -> chapter map for the project record."""
+    spans = []
+    for chapter in sorted(set(plan.values())):
+        nums = [n for n in plan if plan[n] == chapter]
+        spans.append(f"{min(nums)}-{max(nums)}" if len(nums) > 1 else str(nums[0]))
+    if page_plan(spans) != plan:
+        raise ValueError("Invalid chapter plan")
+    return spans
