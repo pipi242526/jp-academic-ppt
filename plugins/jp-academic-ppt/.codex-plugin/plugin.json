@@ -1,7 +1,7 @@
 {
   "name": "jp-academic-ppt",
-  "version": "1.5.1+20261218",
-  "description": "日本大学课堂、实地调查、ゼミ及研究发表 PPTX。内置 CF-R 和学术写作，优先复用宿主已有能力。默认加入实景照片和原生表格，支持三步确认、12 套配色、日语讲稿和质检。",
+  "version": "1.5.2+20261219",
+  "description": "日本大学课堂、实地调查、ゼミ及研究发表 PPTX。内置 CF-R 和学术写作，优先复用宿主已有能力。默认加入实景照片和原生表格，支持三步交互确认、12 套配色、日语讲稿和质检。",
   "author": {
     "name": "pipi242526",
     "url": "https://github.com/pipi242526"
@@ -12,8 +12,8 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "JP Academic PPT",
-    "shortDescription": "日本大学发表用 PPT，确认方向、配色和样稿后生成并质检",
-    "longDescription": "日本大学课堂、实地调查、ゼミ及研究发表 PPTX。内置 CF-R 和学术写作，优先复用宿主已有能力。默认加入实景照片和原生表格，支持三步确认、12 套配色、日语讲稿和质检。 可生成原生表格、图表和点击动画，核对目录并估算讲述时间。",
+    "shortDescription": "日本大学发表用 PPT，逐步弹窗确认方向、配色和样稿后制作整稿",
+    "longDescription": "日本大学课堂、实地调查、ゼミ及研究发表 PPTX。内置 CF-R 和学术写作，优先复用宿主已有能力。默认加入实景照片和原生表格，支持三步交互确认、12 套配色、日语讲稿和质检。 可生成原生表格、图表和点击动画，核对目录并估算讲述时间。",
     "developerName": "pipi242526",
     "category": "Productivity",
     "capabilities": [

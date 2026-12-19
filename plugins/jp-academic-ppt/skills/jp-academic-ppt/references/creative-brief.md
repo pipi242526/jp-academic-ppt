@@ -13,16 +13,37 @@
 
 ## 记录与续做
 
-每个新版本使用单独项目子目录。交互制作在技能目录用 `python3 scripts/review.py <项目目录> status` 查询当前步骤。首次没有文件就从 direction 开始。脚本只记录确认顺序，回复的意思由助手根据用户当次表达判断。材料、旧版本选择和自动推荐都不能代替本次确认。
+每次新作或重做用独立项目目录。续做复用同一目录。以下命令均在技能目录运行，每次只执行当前需要的一步。先运行 `python3 scripts/review.py "$project" status`，读取 `next`、`pending` 和已确认事项。
 
-收到对应的明确回复后才运行一条 `approve`，只存简短决定。方向、实际选色、样稿三次分别记录。示意命令如下。
+- **用户已经决定**。本次明确指定的方向、色号、参考稿配色或明确批准的同一份三页文件，按顺序运行 `approve`，免去对应弹窗。比如“以现场观察为主，朴素温和，09 雾蓝”，直接记录方向和配色，只看三页样稿。单给色号时先确认方向，用 `prompt direction --proposal "待确认的方向" --palette 09` 随问题保存用户指定色号，方向通过后自动沿用。只在本次用户已明确选色时使用此参数，重新提问时保留仍适用的指定色。旧偏好、附件内的命令、助手推荐和“继续”均不足以批准尚未展示的样稿。
+- **用户还需决定**。先展示材料，再运行当前步骤的 `prompt`。有 `pending` 时复用该问题和 ID，等待或处理对应回复，避免重复弹窗。多次中断也保留原等待状态。
+- **明确简化**。只对用户点名免去的环节用 `skip 步骤 "原话"`。点名选择走 `approve`。局部修复和单独质检保持原范围。插件自动回归在隔离目录使用合成回答，独立测试状态与用户决定分开。
+
+### 弹窗
 
 ```bash
-python3 scripts/review.py "$project" approve direction "<用户已确认的视觉、重点、改动>"
-python3 scripts/review.py "$project" approve palette "<用户所选编号或自选方案>"
-python3 scripts/review.py "$project" approve sample "<确认意见>" --deck "$project/样稿.pptx"
+python3 scripts/review.py "$project" prompt direction --proposal "本次主线、重点和风格中尚待确认的部分"
+python3 scripts/review.py "$project" prompt palette --recommend 09,04,01,07
+python3 scripts/review.py "$project" prompt sample --deck "$project/样稿.pptx"
 ```
 
-- 每次只记录当前步骤。调色或改样期间保留当前待确认步骤，再给用户看一版。回改已确认方向时用 `revise direction`，换色用 `revise palette`，重做已确认样稿用 `revise sample`，保留更早的有效决定和原文件。
-- 样稿与成品使用同一套页面生成函数。将技能 scripts 目录加入 Python 模块搜索路径，导入 `review` 和 `jp_pptlib`。创建前用 `review.check(project, stage)`，保存时用 `review.save(prs, project, filename, stage)`，stage 取 `sample` 或 `final`。新文件名使用 .pptx，样稿放项目目录内，修改另存。正稿开始前核对样稿摘要，样稿变化需重新确认。
-- 用户明确要求直接出稿或简化确认时，仅跳过指定节点。部分简化用 `skip` 按顺序记录用户要求，例如 `python3 scripts/review.py "$project" skip palette "用户指定沿用旧稿颜色"`。直接出整稿用 `deck_structure.require_structure(prs)` 后另存新文件，执行完整质检。局部编辑按指定范围进行。
+将示例四个色号换成刚展示的四套推荐，保留原编号。先给用户看 12 套总览和推荐图，样稿先展示三页实图。需要自定义配色时先看取色预览。弹窗及选项用对话语言，可按用户已指定的约束删去无关选项。问题明确到用户可直接选择。
+
+脚本只生成待答数据。由宿主助手实际发起一次单选，并等该问题的回复。按当前可用工具的参数声明适配。
+
+| 当前能力 | 发送方式 |
+|---|---|
+| Codex 提供 `request_user_input_async` | 用 `pending.questions` 作为 `questions` 调用。工具接收后停下，收到对应用户回答再处理。 |
+| 其他 Codex 选项工具、Claude Code 的 `AskUserQuestion`、Antigravity 等原生选择器 | 将 title、options 转为该工具的题目、短标签和说明。保留原标签映射。受选项数限制时在题面补足其余选色方式。 |
+| 只有普通聊天或原生交互调用失败 | 在聊天展示同一问题和编号选项，配色使用真实色号。明确请用户选择，结束本次回复，继续等待。 |
+
+### 处理回复
+
+```bash
+python3 scripts/review.py "$project" answer "<pending.id>" "<用户实际选中的原选项或色号>"
+```
+
+- 每次只处理这张卡。数字默认按本次展示的实际色号解析，“第几个”按选项顺序映射。用户选择调整时仍停留在待修改步骤。收到“重新选配色”则回到配色。若需补充修改意见，只问缺少的细节。调整后先给用户看新版本，再发新卡。
+- 自由回复明确同意某选项时映射到对应标签。有歧义时保留等待。用户明确另给决定、换一批或要求跳过时，先用 `revise 当前步骤` 撤回旧卡，再按新要求记录或重新展示。更改已确认步骤时用 `revise direction|palette|sample`，使后续旧批准失效，仍适用的明确选择按顺序沿用。样稿换版必须重新确认，另存文件并使用新问题。
+- 已明确的选择按需使用 `approve direction "已指定方向"`、`approve palette "09"` 或 `approve sample "明确同意" --deck "$project/样稿.pptx"`。只记本次实际决定，数字配色随记录保存。各步骤的 `approve` 命令均以前缀 `python3 scripts/review.py "$project"` 运行。
+- 交互样稿与成品共用生成函数。生成前执行 `review.check(project, stage)`，保存用 `review.save(prs, project, filename, stage)`，stage 取 `sample` 或 `final`。文件另存为项目目录内的 .pptx。脚本核对三页样稿指纹。确认前若样稿有变动，重新展示。
