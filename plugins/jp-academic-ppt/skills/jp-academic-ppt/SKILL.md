@@ -5,7 +5,7 @@ description: >-
   论文转发表默认使用 CF-R 精读和学术写作，优先复用已有能力，缺项自动用内置版。支持日语发表、日语讲稿、12 套配色、三步交互确认和版式检查。
 ---
 
-# JP Academic PPT v1.6.0 · 2026-12-19
+# JP Academic PPT v1.7.0 · 2026-12-19
 
 新作或重做先读[确认流程](references/workflow.md)，用 `python3 scripts/review.py "$project" status` 续做。使用工作区内独立项目目录，保留原件。仅质检或局部修改直达对应步骤，其他问题列作建议。
 
@@ -29,7 +29,7 @@ description: >-
 
 先通过 `review.check(project, "final")`。写逐页文稿，列出标题、上屏内容、视觉重点、素材、来源和讲稿。复用获批样稿的生成函数，按[发表规范与七校资料](references/academic-standards.md)和 [jp_pptlib.py](scripts/jp_pptlib.py) 制作原生对象。
 
-整稿为 **表紙 → 第 2 页独立目次 → 正文 → 倒数第二页まとめ → 末页引用文献・参考文献リスト**，全计入页数。课程要求冲突时说明具体差异，请用户决定。目录用 `add_agenda(..., pages=页段列表)`，列 3～5 项编号及标题，省去右侧页段。每张正文用 `add_header` 按正式页码加章号，同章沿用「1. 标题」，总结仅在目录列出时编号。保留普通页码，按需注明外部出处，省去本人原稿自引。逐页写日语备注，用 `review.save` 另存。
+整稿为 **表紙 → 第 2 页独立目次 → 正文 → 倒数第二页まとめ → 末页引用文献・参考文献リスト**，全计入页数。课程要求冲突时说明具体差异，请用户决定。封面配图优先使用 `add_cover(..., photo=..., photo_layout="auto")`，按原图长宽比自动匹配全景或竖幅分栏；本人实地实拍照片用 `add_photo(..., credit=None, caption=...)` 免写外部出典，iPhone `.HEIC` 批次先用 `scripts/prepare_photos.py` 转正校验。目录用 `add_agenda(..., pages=页段列表)`，列 3～5 项编号及标题，省去右侧页段。每张正文用 `add_header` 按正式页码加章号，同章沿用「1. 标题」，总结仅在目录列出时编号。表格用 `add_three_line_table`（默认柔和斑马纹），动画呼出块用 `add_callout` 避免空框露底。保留普通页码，按需注明外部出处，省去本人原稿自引。逐页写日语备注，用 `review.save` 另存。
 
 ## 5. 验收与交付
 

@@ -467,23 +467,210 @@ def add_header(slide, title: str, page_num: int, pal: dict, citation: str = None
     )
 
 
-def add_cover(prs: Presentation, title_lines: list, meta_lines: list, pal: dict, notes: str = None):
-    """Pure white minimalist Japanese academic cover (no decorative bars/lines, no page number)."""
+def add_callout(slide, x, y, w, h, paragraphs: list, pal: dict, *,
+                fill: str = None, border: str = None, border_w: float = 1.25,
+                pad_x: float = 0.8, pad_y: float = 0.45, anchor=MSO_ANCHOR.MIDDLE,
+                align=PP_ALIGN.LEFT, name: str = "Callout", font_name: str = FONT_JA):
+    """Single self-contained filled/bordered textbox (right-angle, shadowless) so click animations
+    reveal BOTH background and text cleanly without leaving an empty backdrop box visible beforehand."""
+    tb = add_textbox(slide, x, y, w, h, paragraphs, anchor=anchor, align=align, name=name, font_name=font_name)
+    fill_hex = pal["tint"] if fill is None else fill
+    if fill_hex:
+        tb.fill.solid()
+        tb.fill.fore_color.rgb = rgb(fill_hex)
+    else:
+        tb.fill.background()
+    if border:
+        tb.line.color.rgb = rgb(border)
+        tb.line.width = Pt(border_w)
+    else:
+        tb.line.fill.background()
+    tb.shadow.inherit = False
+    tf = tb.text_frame
+    tf.margin_left = tf.margin_right = Cm(pad_x)
+    tf.margin_top = tf.margin_bottom = Cm(pad_y)
+    return tb
+
+
+def _prepare_image_source(path, crop=None):
+    """Load an image, normalize EXIF orientation, and optionally apply normalized (top, bottom, left, right) crop.
+    Returns (source_for_pptx, width_px, height_px)."""
+    if crop is not None:
+        if not isinstance(crop, dict):
+            raise ValueError("crop must be a dict with optional top/bottom/left/right ratios")
+        top = float(crop.get("top", 0.0))
+        bottom = float(crop.get("bottom", 0.0))
+        left = float(crop.get("left", 0.0))
+        right = float(crop.get("right", 0.0))
+        if min(top, bottom, left, right) < 0 or top + bottom >= 0.85 or left + right >= 0.85:
+            raise ValueError("Invalid crop ratios; keep each >= 0 and opposite sum < 0.85")
+    else:
+        top = bottom = left = right = 0.0
+
+    with Image.open(path) as im:
+        needs_transpose = im.getexif().get(274, 1) in range(2, 9)
+        needs_crop = any(v > 0 for v in (top, bottom, left, right))
+        if needs_transpose or needs_crop:
+            work = ImageOps.exif_transpose(im) if needs_transpose else im.copy()
+            iw, ih = work.size
+            if needs_crop:
+                l_px = int(round(iw * left))
+                t_px = int(round(ih * top))
+                r_px = max(l_px + 1, int(round(iw * (1.0 - right))))
+                b_px = max(t_px + 1, int(round(ih * (1.0 - bottom))))
+                work = work.crop((l_px, t_px, r_px, b_px))
+                iw, ih = work.size
+            buf = BytesIO()
+            fmt = "JPEG" if work.mode == "RGB" else "PNG"
+            if fmt == "JPEG":
+                work.save(buf, format="JPEG", quality=92)
+            else:
+                work.save(buf, format="PNG")
+            buf.seek(0)
+            return buf, iw, ih
+        iw, ih = im.size
+        return str(path), iw, ih
+
+
+def _add_cover_credit(slide, x, y, w, credit_text: str, pal: dict, subject: str, align=PP_ALIGN.LEFT):
+    """Discreet 8.5pt photo credit on covers (omitted when credit is None/blank for user's own photos)."""
+    if not credit_text or not str(credit_text).strip():
+        return None
+    lines = len(str(credit_text).strip().split("\n"))
+    h = 0.45 * lines + 0.14
+    return add_textbox(
+        slide, x, y, w, h,
+        [{"runs": [(str(credit_text).strip(), 8.5, False, blend_white(pal["sub"], 0.82))],
+          "align": align, "line_spacing": 1.15, "space_after": 0}],
+        name=f"PhotoCredit_{subject}"
+    )
+
+
+def add_cover(prs: Presentation, title_lines: list, meta_lines: list, pal: dict, notes: str = None, *,
+              photo=None, photo_subject: str = "表紙", credit: str = None,
+              photo_layout: str = "auto", crop: dict = None, alt: str = None):
+    """Pure white minimalist Japanese academic cover with optional smart orientation-aware photo framing.
+    photo_layout='auto' places landscape photos (ratio>=1.25) as a full-bleed top panorama and portrait/square
+    photos (ratio<1.25) as a tall right editorial panel. Explicit 'top'|'bottom'|'right'|'left' are also supported."""
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     set_slide_bg(slide, "FFFFFF")
-    title_paras = [
-        {"runs": [(t, 38, True, pal["ink"])], "line_spacing": 1.15, "space_after": 12 if i < len(title_lines) - 1 else 0}
-        for i, t in enumerate(title_lines)
-    ]
-    add_textbox(slide, MARGIN_X + 0.4, 5.2, 28.0, 5.4, title_paras, name="CoverTitle")
-    meta_paras = []
-    for i, m in enumerate(meta_lines):
-        is_last = (i == len(meta_lines) - 1)
-        meta_paras.append({
-            "runs": [(m, 22, is_last, pal["main"] if is_last else pal["sub"])],
-            "line_spacing": 1.2, "space_after": 0 if is_last else 8
-        })
-    add_textbox(slide, MARGIN_X + 0.4, 12.2, 26.0, max(4.6, len(meta_lines) * 1.5), meta_paras, name="CoverAuthor")
+
+    if photo is None:
+        title_paras = [
+            {"runs": [(t, 38, True, pal["ink"])], "line_spacing": 1.15, "space_after": 12 if i < len(title_lines) - 1 else 0}
+            for i, t in enumerate(title_lines)
+        ]
+        meta_h = max(4.2, len(meta_lines) * 1.25 + 0.6)
+        meta_y = min(12.2, max(10.6, SLIDE_H - 1.5 - meta_h))
+        title_y = min(5.2, max(3.6, meta_y - 6.6))
+        add_textbox(slide, MARGIN_X + 0.4, title_y, 28.0, 5.4, title_paras, name="CoverTitle")
+        meta_paras = []
+        for i, m in enumerate(meta_lines):
+            is_last = (i == len(meta_lines) - 1)
+            meta_paras.append({
+                "runs": [(m, 21, is_last, pal["main"] if is_last else pal["sub"])],
+                "line_spacing": 1.2, "space_after": 0 if is_last else 8
+            })
+        add_textbox(slide, MARGIN_X + 0.4, meta_y, 26.0, meta_h, meta_paras, name="CoverAuthor")
+        if notes:
+            add_notes(slide, notes)
+        return slide
+
+    if photo_layout not in ("auto", "top", "bottom", "right", "left"):
+        raise ValueError("photo_layout must be 'auto', 'top', 'bottom', 'right', or 'left'")
+
+    src, iw, ih = _prepare_image_source(photo, crop=crop)
+    ratio = iw / max(1, ih)
+    chosen = ("top" if ratio >= 1.25 else "right") if photo_layout == "auto" else photo_layout
+
+    if chosen in ("top", "bottom"):
+        hero_h = 10.0
+        hero_y = 0.0 if chosen == "top" else (SLIDE_H - hero_h)
+        pic = picture_fit(slide, src, 0.0, hero_y, SLIDE_W, hero_h, mode="cover", name=f"Photo_{photo_subject}")
+        pic._element.nvPicPr.cNvPr.set("descr", alt or photo_subject)
+        if credit and str(credit).strip():
+            cy = (hero_h + 0.14) if chosen == "top" else (hero_y - 0.58)
+            _add_cover_credit(slide, MARGIN_X, cy, CW, credit, pal, photo_subject, align=PP_ALIGN.RIGHT)
+
+        stage_top = (hero_h + 1.1) if chosen == "top" else 1.2
+        title_sz = 34 if len(title_lines) == 1 else 30
+        title_h = 2.0 if len(title_lines) == 1 else 3.2
+        title_paras = [
+            {"runs": [(t, title_sz, True, pal["ink"])], "line_spacing": 1.15, "space_after": 8 if i < len(title_lines) - 1 else 0}
+            for i, t in enumerate(title_lines)
+        ]
+        add_textbox(slide, MARGIN_X, stage_top, CW, title_h, title_paras, anchor=MSO_ANCHOR.MIDDLE, name="CoverTitle")
+        rule_y = stage_top + title_h + 0.35
+        add_line(slide, MARGIN_X, rule_y, SLIDE_W - MARGIN_X, rule_y, pal["rule"], 1.0, name="CoverRule")
+
+        meta_y = rule_y + 0.45
+        if len(meta_lines) >= 3:
+            split = len(meta_lines) // 2
+            left_m, right_m = meta_lines[:split], meta_lines[split:]
+            add_textbox(
+                slide, MARGIN_X, meta_y, 14.5, 2.8,
+                [{"runs": [(m, 18.5, False, pal["sub"])], "line_spacing": 1.25, "space_after": 6 if i < len(left_m) - 1 else 0}
+                 for i, m in enumerate(left_m)],
+                name="CoverCourse"
+            )
+            add_textbox(
+                slide, SLIDE_W - MARGIN_X - 14.5, meta_y, 14.5, 2.8,
+                [{"runs": [(m, 20.0 if i == len(right_m) - 1 else 18.5, i == len(right_m) - 1,
+                            pal["main"] if i == len(right_m) - 1 else pal["sub"])],
+                  "align": PP_ALIGN.RIGHT, "line_spacing": 1.25, "space_after": 6 if i < len(right_m) - 1 else 0}
+                 for i, m in enumerate(right_m)],
+                name="CoverAuthor"
+            )
+        else:
+            add_textbox(
+                slide, MARGIN_X, meta_y, CW, 2.8,
+                [{"runs": [(m, 20.0 if i == len(meta_lines) - 1 else 18.5, i == len(meta_lines) - 1,
+                            pal["main"] if i == len(meta_lines) - 1 else pal["sub"])],
+                  "line_spacing": 1.25, "space_after": 6 if i < len(meta_lines) - 1 else 0}
+                 for i, m in enumerate(meta_lines)],
+                name="CoverAuthor"
+            )
+    else:
+        # 'right' or 'left' tall editorial split (ideal for portrait or square photos)
+        has_credit = bool(credit and str(credit).strip())
+        credit_reserve = (0.48 * len(str(credit).strip().split("\n")) + 0.16) if has_credit else 0.0
+        photo_w = 11.4 if ratio < 0.85 else 13.4
+        photo_h = 16.0 - credit_reserve
+        photo_y = 1.5
+        if chosen == "right":
+            photo_x = SLIDE_W - 1.8 - photo_w
+            text_x = MARGIN_X + 0.2
+            text_w = photo_x - text_x - 1.2
+        else:
+            photo_x = 1.8
+            text_x = photo_x + photo_w + 1.4
+            text_w = SLIDE_W - MARGIN_X - text_x
+
+        fit_mode = "contain" if ratio < 0.85 else "cover"
+        pic = picture_fit(slide, src, photo_x, photo_y, photo_w, photo_h, mode=fit_mode, name=f"Photo_{photo_subject}")
+        pic._element.nvPicPr.cNvPr.set("descr", alt or photo_subject)
+        if has_credit:
+            _add_cover_credit(
+                slide, pic.left / 360000.0, (pic.top + pic.height) / 360000.0 + 0.08,
+                pic.width / 360000.0, credit, pal, photo_subject, align=PP_ALIGN.LEFT
+            )
+
+        title_paras = [
+            {"runs": [(t, 34, True, pal["ink"])], "line_spacing": 1.18, "space_after": 12 if i < len(title_lines) - 1 else 0}
+            for i, t in enumerate(title_lines)
+        ]
+        add_textbox(slide, text_x, 3.8, text_w, 5.6, title_paras, name="CoverTitle")
+        meta_h = max(4.2, len(meta_lines) * 1.2 + 0.6)
+        meta_y = min(11.4, max(10.2, SLIDE_H - 2.0 - meta_h))
+        add_textbox(
+            slide, text_x, meta_y, text_w, meta_h,
+            [{"runs": [(m, 20.5 if i == len(meta_lines) - 1 else 19.5, i == len(meta_lines) - 1,
+                        pal["main"] if i == len(meta_lines) - 1 else pal["sub"])],
+              "line_spacing": 1.25, "space_after": 0 if i == len(meta_lines) - 1 else 8}
+             for i, m in enumerate(meta_lines)],
+            name="CoverAuthor"
+        )
+
     if notes:
         add_notes(slide, notes)
     return slide
@@ -551,8 +738,9 @@ def set_cell_borders(cell, top=None, bottom=None, left=None, right=None):
 
 
 def add_three_line_table(slide, x, y, w, rows_data, col_widths, row_heights, pal: dict,
-                         header_pt=19, body_pt=19, name="ThreeLineTable", *, numeric_columns=()):
-    """Japanese academic three-line table (三線表: zero vertical gridlines, pale tinted header)."""
+                         header_pt=19, body_pt=19, name="ThreeLineTable", *, numeric_columns=(), striped: bool = True):
+    """Japanese academic three-line table (三線表: zero vertical gridlines, calm tinted header,
+    optional subtle alternating zebra bands with shared lnT/lnB hairlines for classroom legibility)."""
     nr, nc = len(rows_data), len(rows_data[0])
     total_h = sum(row_heights)
     shp = slide.shapes.add_table(nr, nc, Cm(x), Cm(y), Cm(w), Cm(total_h))
@@ -568,6 +756,12 @@ def add_three_line_table(slide, x, y, w, rows_data, col_widths, row_heights, pal
         tbl.columns[ci].width = Cm(cw)
     for ri, rh in enumerate(row_heights):
         tbl.rows[ri].height = Cm(rh)
+
+    bg_hex = pal.get("bg", "FFFFFF").lstrip("#").upper()
+    hdr_fill = blend_white(pal["main"], 0.14) if striped else pal["tint"]
+    row_light = "FFFFFF" if (striped and bg_hex != "FFFFFF") else pal["bg"]
+    row_alt = pal["tint"] if (striped and bg_hex == "FFFFFF") else blend_white(pal["main"], 0.07)
+
     for r in range(nr):
         for c in range(nc):
             cell = tbl.cell(r, c)
@@ -576,14 +770,13 @@ def add_three_line_table(slide, x, y, w, rows_data, col_widths, row_heights, pal
             cell.margin_top = cell.margin_bottom = Cm(0.25)
             cell.fill.solid()
             if r == 0:
-                cell.fill.fore_color.rgb = rgb(pal["tint"])
+                cell.fill.fore_color.rgb = rgb(hdr_fill)
                 set_cell_borders(cell, top=(pal["main"], 1.5), bottom=(pal["main"], 1.0))
-            elif r < nr - 1:
-                cell.fill.fore_color.rgb = rgb(pal["bg"])
-                set_cell_borders(cell, bottom=(pal["rule"], 0.75))
             else:
-                cell.fill.fore_color.rgb = rgb(pal["bg"])
-                set_cell_borders(cell, bottom=(pal["main"], 1.5))
+                cell.fill.fore_color.rgb = rgb(row_alt if (striped and r % 2 == 0) else row_light)
+                top_bd = (pal["main"], 1.0) if r == 1 else (pal["rule"], 0.75)
+                bot_bd = (pal["main"], 1.5) if r == nr - 1 else (pal["rule"], 0.75)
+                set_cell_borders(cell, top=top_bd, bottom=bot_bd)
             tf = cell.text_frame
             tf.word_wrap = True
             lines = str(rows_data[r][c]).split("\n")
@@ -605,17 +798,9 @@ def add_three_line_table(slide, x, y, w, rows_data, col_widths, row_heights, pal
     return shp
 
 
-def picture_fit(slide, path: str, x, y, w, h, mode: str = "contain", name=None):
-    """Insert an image with strict aspect-ratio preservation (never stretched)."""
-    with Image.open(path) as im:
-        if im.getexif().get(274, 1) in range(2, 9):
-            upright = ImageOps.exif_transpose(im)
-            path = BytesIO()
-            upright.save(path, format="PNG")
-            path.seek(0)
-            iw, ih = upright.size
-        else:
-            iw, ih = im.size
+def picture_fit(slide, path, x, y, w, h, mode: str = "contain", name=None, *, crop: dict = None):
+    """Insert an image with strict aspect-ratio preservation (never stretched), EXIF rotation, and optional crop."""
+    src, iw, ih = _prepare_image_source(path, crop=crop)
     box_ratio = w / h
     img_ratio = iw / ih
     if mode == "contain":
@@ -623,33 +808,49 @@ def picture_fit(slide, path: str, x, y, w, h, mode: str = "contain", name=None):
             nw, nh = w, w / img_ratio
         else:
             nw, nh = h * img_ratio, h
-        pic = slide.shapes.add_picture(path, Cm(x + (w - nw) / 2), Cm(y + (h - nh) / 2), Cm(nw), Cm(nh))
+        pic = slide.shapes.add_picture(src, Cm(x + (w - nw) / 2), Cm(y + (h - nh) / 2), Cm(nw), Cm(nh))
     else:
-        pic = slide.shapes.add_picture(path, Cm(x), Cm(y), Cm(w), Cm(h))
+        pic = slide.shapes.add_picture(src, Cm(x), Cm(y), Cm(w), Cm(h))
         if img_ratio > box_ratio:
-            crop = (1 - box_ratio / img_ratio) / 2
-            pic.crop_left = pic.crop_right = crop
+            c = (1 - box_ratio / img_ratio) / 2
+            pic.crop_left = pic.crop_right = c
         else:
-            crop = (1 - img_ratio / box_ratio) / 2
-            pic.crop_top = pic.crop_bottom = crop
+            c = (1 - img_ratio / box_ratio) / 2
+            pic.crop_top = pic.crop_bottom = c
     if name:
         pic.name = name
     return pic
 
 
-def add_photo(slide, path, x, y, w, h, subject, credit, pal, *, mode="contain", alt=None):
-    """Fit a photo and its visible credit inside one box, in centimetres."""
-    if not subject.strip() or not credit.strip() or h <= .85:
-        raise ValueError("Provide a photo subject, credit and space for a caption.")
+def add_photo(slide, path, x, y, w, h, subject, credit, pal, *,
+              caption: str = None, mode: str = "contain", crop: dict = None, alt: str = None):
+    """Fit a photo plus optional figure caption and optional external credit inside one box (cm).
+    Pass credit=None or '' for author-shot fieldwork photos to omit external photo attribution cleanly."""
+    if not subject or not str(subject).strip():
+        raise ValueError("Provide a photo subject.")
     if mode not in ("contain", "cover"):
         raise ValueError("Choose contain or cover")
-    pic = picture_fit(slide, str(path), x, y, w, h - .85, mode=mode, name=f"Photo_{subject}")
+    credit_clean = str(credit).strip() if credit else ""
+    caption_clean = str(caption).strip() if caption else ""
+    credit_lines = len(credit_clean.split("\n")) if credit_clean else 0
+    reserve = (0.62 if caption_clean else 0.0) + ((0.46 * credit_lines + 0.14) if credit_clean else (0.12 if caption_clean else 0.0))
+    if h <= reserve + 0.4:
+        raise ValueError("Box height is too small for the photo and caption.")
+    pic = picture_fit(slide, path, x, y, w, h - reserve, mode=mode, name=f"Photo_{subject}", crop=crop)
     pic._element.nvPicPr.cNvPr.set("descr", alt or subject)
-    add_textbox(
-        slide, x, (pic.top + pic.height) / 360000 + .08, w, .72,
-        [{"runs": [(credit, 9, False, pal["sub"])], "space_after": 0, "line_spacing": 1.1}],
-        name=f"PhotoCredit_{subject}", align=PP_ALIGN.CENTER
-    )
+    paras = []
+    if caption_clean:
+        paras.append({"runs": [(caption_clean, 13.5, True, pal["sub"])], "line_spacing": 1.12, "space_after": 2 if credit_clean else 0})
+    if credit_clean:
+        paras.append({"runs": [(credit_clean, 8.5, False, blend_white(pal["sub"], 0.82))], "line_spacing": 1.15, "space_after": 0})
+    if paras:
+        pic_left_cm = pic.left / 360000.0
+        pic_bot_cm = (pic.top + pic.height) / 360000.0
+        pic_w_cm = pic.width / 360000.0
+        add_textbox(
+            slide, pic_left_cm, pic_bot_cm + 0.08, pic_w_cm, max(0.68, reserve),
+            paras, name=f"PhotoCredit_{subject}", align=PP_ALIGN.LEFT
+        )
     return pic
 
 
