@@ -1,4 +1,5 @@
 """Inspect deck structure, fonts, native objects, page balance and optional speech timing."""
+import hashlib
 import math
 from pathlib import Path
 import review as workflow
@@ -141,6 +142,52 @@ def detect_card_grid(slide, height):
     return 0
 
 
+def detect_animated_static_backdrop(slide):
+    """Detect an animated textbox (with no solid fill of its own) layered directly on top of a
+    separate un-animated filled rectangle — which exposes an empty box before click in PowerPoint."""
+    timing = slide._element.find(qn("p:timing"))
+    if timing is None:
+        return []
+    anim_spids = {t.get("spid") for t in timing.iter(qn("p:spTgt")) if t.get("spid")}
+    if not anim_spids:
+        return []
+    shapes = list(walk(slide.shapes))
+    backdrops = []
+    for s in shapes:
+        if str(s.shape_id) in anim_spids or s.shape_type != MSO_SHAPE_TYPE.AUTO_SHAPE:
+            continue
+        if s.left is None or s.top is None or s.width is None or s.height is None:
+            continue
+        if s.has_text_frame and s.text.strip():
+            continue
+        try:
+            if s.fill.type == 1:
+                backdrops.append(s)
+        except Exception:
+            pass
+    if not backdrops:
+        return []
+    hits = []
+    for s in shapes:
+        if str(s.shape_id) not in anim_spids or not s.has_text_frame or not s.text.strip():
+            continue
+        if s.left is None or s.top is None or s.width is None or s.height is None:
+            continue
+        try:
+            if s.fill.type == 1:
+                continue
+        except Exception:
+            pass
+        area = max(1, s.width * s.height)
+        for bg in backdrops:
+            ix = max(0, min(s.left + s.width, bg.left + bg.width) - max(s.left, bg.left))
+            iy = max(0, min(s.top + s.height, bg.top + bg.height) - max(s.top, bg.top))
+            if (ix * iy) / area >= 0.80:
+                hits.append((s.name, bg.name))
+                break
+    return hits
+
+
 def body_layout(slide, width, height):
     """Coarse positions of substantive objects. Ignore text length and decorative lines."""
     marks = []
@@ -190,6 +237,24 @@ def editorial_review(prs):
         yield "多页正文仅有短句，区分过渡页与缺少证据的页面 " + pages(sparse)
     if len(labels) >= 4:
         yield "居中短句构图反复出现，检查是否更适合图示或比较 " + pages(labels)
+    img_pages = defaultdict(list)
+    for n, slide in enumerate(slides, 1):
+        if slide._element.get("show", "1").lower() in ("0", "false", "off"):
+            continue
+        seen_on_slide = set()
+        for s in walk(slide.shapes):
+            if s.shape_type != MSO_SHAPE_TYPE.PICTURE:
+                continue
+            try:
+                digest = hashlib.sha256(s.image.blob).hexdigest()
+            except Exception:
+                continue
+            if digest not in seen_on_slide:
+                seen_on_slide.add(digest)
+                img_pages[digest].append(n)
+    for matches in img_pages.values():
+        if len(matches) >= 2:
+            yield "重复使用同一张图片，建议更换或合并 " + pages(matches)
     for matches in repeated.values():
         if len(matches) >= 4 and matches != labels:
             yield "全稿相同文字布局，检查比较目的 " + pages(matches)
@@ -380,6 +445,8 @@ def main():
             issues.append(f"文本缺少东亚字体a:ea({missing_ea_runs}处)")
         for bar_name in detect_left_accent_bars(slide, H):
             issues.append(f"违禁侧边强调色竖条：{bar_name}")
+        for txt_name, bg_name in detect_animated_static_backdrop(slide):
+            review.append(f"动画对象 {txt_name} 下方存在未动画底框 {bg_name}，放映前会先露空框，建议改用 add_callout()")
         card_n = detect_card_grid(slide, H)
         if card_n >= 3:
             review.append(f"疑似模板化等宽卡片阵列（{card_n}张），建议改用开放式无框排布")
@@ -395,7 +462,7 @@ def main():
             ws_str = f"  上空:{tg*100:2.0f}% 下空:{bg*100:2.0f}% 留白:{ws*100:.0f}%"
             if idx > 1 and bg > 0.28 and bg > tg * 2.0 + 0.08:
                 issues.append(f"上重下空（上{tg*100:.0f}% vs 下{bg*100:.0f}%，应垂直居中或放大字号）")
-            if ws < 0.35:
+            if ws < 0.35 and idx > 1:
                 review.append(f"检查图片占比与留白（留白率仅 {ws*100:.0f}%）")
 
             stats = horizontal_balance(gray)

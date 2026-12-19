@@ -87,24 +87,32 @@ def parse_cust_geom_points(shape, sx, sy):
     return pts if len(pts) >= 3 else None
 
 
-def wrap_runs_into_lines(runs_data, max_w_px, first_indent_px=0, cont_indent_px=0):
+KINSOKU_START = set("、。，．！？）】」』・：；,.;!?)]}")
+
+
+def _wrap_runs_with_flags(runs_data, max_w_px, first_indent_px=0, cont_indent_px=0):
+    """Wrap runs into visual lines, tracking whether each line began via soft auto-wrap vs explicit newline."""
     lines = []
+    soft_flags = []
     cur_line = []
     cur_w = 0.0
+    cur_soft = False
     avail = max_w_px - first_indent_px
 
-    def flush():
-        nonlocal cur_line, cur_w, avail
+    def flush(next_soft=False):
+        nonlocal cur_line, cur_w, cur_soft, avail
         lines.append(cur_line)
+        soft_flags.append(cur_soft)
         cur_line = []
         cur_w = 0.0
+        cur_soft = next_soft
         avail = max_w_px - cont_indent_px
 
     for txt, font, col, pt_px in runs_data:
         parts = txt.split("\n")
         for pi, part in enumerate(parts):
             if pi > 0:
-                flush()
+                flush(next_soft=False)
             buf = ""
             for ch in part:
                 test = buf + ch
@@ -116,7 +124,7 @@ def wrap_runs_into_lines(runs_data, max_w_px, first_indent_px=0, cont_indent_px=
                         bw = font.getlength(buf)
                         cur_line.append((buf, font, col, pt_px, bw))
                         cur_w += bw
-                    flush()
+                    flush(next_soft=True)
                     buf = ch
             if buf:
                 bw = font.getlength(buf)
@@ -124,6 +132,12 @@ def wrap_runs_into_lines(runs_data, max_w_px, first_indent_px=0, cont_indent_px=
                 cur_w += bw
     if cur_line or not lines:
         lines.append(cur_line)
+        soft_flags.append(cur_soft)
+    return lines, soft_flags
+
+
+def wrap_runs_into_lines(runs_data, max_w_px, first_indent_px=0, cont_indent_px=0):
+    lines, _ = _wrap_runs_with_flags(runs_data, max_w_px, first_indent_px=first_indent_px, cont_indent_px=cont_indent_px)
     return lines
 
 
@@ -176,7 +190,20 @@ def draw_text_frame(draw, tf, bx, by, bw, bh, sx, sy, pt_to_px, warn_list=None, 
         first_off = max(0.0, marL + indent)
         cont_off = max(0.0, marL)
 
-        vlines = wrap_runs_into_lines(runs_data, inner_w, first_indent_px=first_off, cont_indent_px=cont_off)
+        vlines, soft_flags = _wrap_runs_with_flags(runs_data, inner_w, first_indent_px=first_off, cont_indent_px=cont_off)
+        if (warn_list is not None and len(vlines) >= 2 and inner_w >= 140
+                and not any(k in shape_name for k in ("PhotoCredit", "ImgCredit", "PageNumber", "SlideCitation"))):
+            line_texts = ["".join(seg[0] for seg in vl).strip() for vl in vlines]
+            for li in range(1, len(line_texts)):
+                if not soft_flags[li] or not line_texts[li]:
+                    continue
+                if line_texts[li][0] in KINSOKU_START:
+                    warn_list.append(f"KINSOKU_LINE_START({shape_name}): '{line_texts[li][:12]}'")
+            if soft_flags[-1] and line_texts[-1]:
+                prev_len = len("".join(line_texts[-2].split()))
+                last_clean = "".join(line_texts[-1].split())
+                if prev_len >= 8 and 1 <= len(last_clean) <= 2 and not last_clean.isdigit():
+                    warn_list.append(f"ORPHAN_WRAP({shape_name}): '{last_clean}'")
         ls = p.line_spacing if isinstance(p.line_spacing, float) else 1.2
         sa_px = (Emu(p.space_after).pt * pt_to_px) if p.space_after else 0.0
         sb_px = (Emu(p.space_before).pt * pt_to_px) if p.space_before else 0.0
