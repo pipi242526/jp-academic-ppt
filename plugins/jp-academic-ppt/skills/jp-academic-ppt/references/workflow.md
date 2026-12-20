@@ -17,10 +17,10 @@
 
 ```bash
 python3 scripts/review.py "$project" status
-python3 scripts/review.py "$project" plan --requirements "本次明确的约束" --pages 3-4 5-7 8-10
+python3 scripts/review.py "$project" plan --requirements "本次明确的约束" --agenda "問い" "調査方法" "結果" --pages 3-4 5-7 8-10
 ```
 
-将示例页段换成这次的实际规划。用户指定其他三页时给 plan 加 `--custom-sample`，恢复默认用 `--no-custom-sample`。计划只记录约束。根据 status 的 next、confirmed、skipped 和 pending 续做，待回复时复用原问题和 ID。
+确认方向后，按展示顺序填入目录原文（省略章号）和连续页段。修改目录时先用 revise direction，确认更新后的计划再制稿。用户指定其他三页时给 plan 加 `--custom-sample`，恢复默认用 `--no-custom-sample`。计划只记录约束。根据 status 的 next、confirmed、skipped 和 pending 续做，待回复时复用原问题和 ID。
 
 ## 每步只问缺项
 

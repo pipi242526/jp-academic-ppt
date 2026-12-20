@@ -215,6 +215,16 @@ def spoken_text(slide):
     return re.split(r"【出典】|(?m:^─+\s*使用写真元ページ)", frame.text, maxsplit=1)[0].strip()
 
 
+def deck_agenda(prs):
+    return _agenda_items(_parts(prs, prs.slides[1])[1])
+
+
+def _agenda_errors(actual, expected):
+    if expected and actual != [_key(item) for item in expected]:
+        return ["P02 目录标题或顺序与项目记录不符，请核对目录原文"]
+    return []
+
+
 def _visible(prs, slide):
     return list(_content(slide.shapes, prs.slide_width, prs.slide_height))
 
@@ -255,7 +265,7 @@ def sample_signature(prs):
             (_visible(prs, slide) for slide in prs.slides)]
 
 
-def _sample_issues(prs, pages, custom):
+def _sample_issues(prs, pages, custom, agenda):
     try:
         plan = page_plan(pages) if pages else {}
     except ValueError as exc:
@@ -285,6 +295,7 @@ def _sample_issues(prs, pages, custom):
                 errors.append(f"P{n:02} 应去掉章节编号")
             if n == 2:
                 errors.extend(_page_issues(prs, slide))
+                errors.extend(_agenda_errors(_agenda_items(_parts(prs, slide)[1]), agenda))
             continue
         match = CHAPTER_PREFIX.match(text)
         if not match or NUMBER_LIKE.match(unicodedata.normalize("NFKC", text[match.end():])):
@@ -306,7 +317,7 @@ def _palette_issue(shapes, palette):
 
 
 def structural_issues(prs, *, sample=False, no_photo=False, no_table=False, chapter_pages=None,
-                      palette=None, custom_sample=False, approved=None):
+                      palette=None, custom_sample=False, approved=None, agenda=None):
     """Samples are selections of three pages, never a short final deck."""
     slides = list(prs.slides)
     if sample and len(slides) != 3:
@@ -332,7 +343,7 @@ def structural_issues(prs, *, sample=False, no_photo=False, no_table=False, chap
         if sample and not no_photo and not no_table and photos and tables and len(set(photos + tables)) < 2:
             problems.append("默认样稿请分别选取照片页和表格页")
     if sample:
-        return problems + _sample_issues(prs, chapter_pages, custom_sample)
+        return problems + _sample_issues(prs, chapter_pages, custom_sample, agenda)
     for expected in approved or []:
         n = expected["page"]
         shapes = _visible(prs, slides[n-1]) if 1 <= n <= len(slides) else []
@@ -365,6 +376,7 @@ def structural_issues(prs, *, sample=False, no_photo=False, no_table=False, chap
         if not 3 <= len(items) <= 5 or len(set(items)) != len(items):
             problems.append("P02 目录需列出3–5个不同的大项，每项一行")
         else:
+            problems.extend(_agenda_errors(items, agenda))
             problems.extend(_page_issues(prs, slides[1]))
             problems.extend(_chapter_issues(prs, items, chapter_pages))
     heading, body = _parts(prs, slides[-2])

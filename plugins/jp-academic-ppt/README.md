@@ -1,8 +1,6 @@
-# JP Academic PPT v1.7.0 · 2026-12-19
+# JP Academic PPT v1.7.1 · 2026-12-20
 
 日本大学课堂、实地调查、ゼミ、文献阅读和提案发表共用的 PowerPoint 插件。以用户的原始材料为准，保留个人经历、日语表达及课程规定。用日语备注说明每页内容，把观察和推测分开。[CF-R](skills/jp-academic-ppt/references/academic-reading.md) 和[学术写作](skills/jp-academic-ppt/references/academic-writing.md) 已内置，优先复用宿主现有能力，按需补缺。
-
-v1.7.0 新增智能封面构图（`add_cover`）、本人实拍免出典与裁切（`add_photo`）、iPhone `.HEIC` 预处理（`prepare_photos.py`）、默认柔和斑马纹三线表（`add_three_line_table`）、单对象动画呼出块（`add_callout`），以及日文行首禁则/孤字折行、重复配图与动画底框分离质检。
 
 [流程与项目记录](skills/jp-academic-ppt/references/workflow.md)支持三步原生确认和文字备选。调整内容保留配色。按[质检流程](skills/jp-academic-ppt/references/quality-check.md)核对隐藏页、章号、三页样稿与对应整稿，验证图表及放映。
 

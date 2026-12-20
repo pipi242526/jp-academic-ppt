@@ -3,6 +3,7 @@ import hashlib
 import math
 from pathlib import Path
 import review as workflow
+from chart_metrics import bar_geometry, label_width, widest_label
 from chapters import page_plan
 from PIL import Image
 import argparse, os, re, glob, zipfile
@@ -384,21 +385,10 @@ def main():
                     dl_pt = float(dl_dr.get("sz")) / 100.0 if (dl_dr is not None and dl_dr.get("sz")) else 12.0
                     nf_el = cs.find(f".//{qn('c:dLbls')}/{qn('c:numFmt')}")
                     nf = nf_el.get("formatCode") if (nf_el is not None and nf_el.get("formatCode")) else "0"
-                    suf = nf.split('"')[1] if '"' in nf and len(nf.split('"')) >= 2 else ""
-                    dec = 1 if "0.0" in nf else 0
-                    chart_w_cm = s.width / CM
-                    plot_w_cm = chart_w_cm * 0.86
-                    slot_w = plot_w_cm / n_cat
-                    ov_gap = max(0.0, -ov / 100.0)
-                    bar_w = slot_w / (n_ser + max(0, n_ser - 1) * ov_gap + gw / 100.0)
-                    center_d = bar_w * (1.0 + ov_gap)
-                    vals = [f"{float(v):.{dec}f}{suf}" for ser in plot.series for v in ser.values if v is not None]
-                    longest = max(vals, key=len) if vals else ""
-                    em = sum(
-                        0.32 if ch in ".,:" else (0.95 if ch == "%" else (0.64 if ord(ch) < 128 else 1.04))
-                        for ch in longest
-                    ) * 1.04
-                    est_lw = em * dl_pt * 0.0352778 * 1.08
+                    _, bar_w, space = bar_geometry(s.width / CM, n_cat, n_ser, gw, ov)
+                    center_d = bar_w + space
+                    longest = widest_label(plot.series, nf)
+                    est_lw = label_width(longest, dl_pt)
                     if n_ser >= 2 and (est_lw > bar_w * 1.02 or est_lw + 0.15 > center_d):
                         issues.append(f"图表数据标签过宽易重叠({s.name}：'{longest}'≈{est_lw:.2f}cm vs 柱宽{bar_w:.2f}cm/中心距{center_d:.2f}cm)")
 

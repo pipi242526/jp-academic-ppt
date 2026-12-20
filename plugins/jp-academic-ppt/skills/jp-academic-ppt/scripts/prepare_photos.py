@@ -10,7 +10,8 @@ import argparse
 import math
 import shutil
 import subprocess
-import sys
+from tempfile import TemporaryDirectory
+from itertools import count
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageOps, ImageStat
 
@@ -27,6 +28,8 @@ def is_black_frame(im: Image.Image, threshold: float = 1.0) -> bool:
 def decode_heic_to_jpg(src: Path, dst: Path) -> None:
     """Decode HEIC/HEIF safely: prefer ffmpeg software HEVC decode (works in sandboxes),
     falling back to macOS sips or Pillow if available."""
+    if dst.exists() or dst.is_symlink():
+        raise FileExistsError(dst)
     errors = []
     if shutil.which("ffmpeg"):
         res = subprocess.run(
@@ -56,7 +59,7 @@ def decode_heic_to_jpg(src: Path, dst: Path) -> None:
 
     try:
         with Image.open(src) as im:
-            im.convert("RGB").save(dst, format="JPEG", quality=90)
+            ImageOps.exif_transpose(im).convert("RGB").save(dst, format="JPEG", quality=90)
         with Image.open(dst) as im:
             if not is_black_frame(im):
                 return
@@ -75,30 +78,50 @@ def prepare_directory(src_dir: Path, out_dir: Path, *, max_px: int = 2000, quali
     out_dir = Path(out_dir)
     if not src_dir.is_dir():
         raise FileNotFoundError(f"Source directory not found: {src_dir}")
+    if src_dir.resolve() == out_dir.resolve():
+        raise ValueError("Use a separate output directory to protect source photos")
+    if max_px < 1 or cols < 1 or not 1 <= quality <= 100:
+        raise ValueError("Use positive size/columns and quality 1..100")
+    if sheet_path:
+        sheet_path = Path(sheet_path)
+        if sheet_path.exists() or sheet_path.is_symlink():
+            raise FileExistsError(sheet_path)
+        if sheet_path.resolve().parent == src_dir.resolve():
+            raise ValueError("Keep the contact sheet outside the source directory")
+        sheet_path.parent.mkdir(parents=True, exist_ok=True)
     out_dir.mkdir(parents=True, exist_ok=True)
-
     sources = sorted(p for p in src_dir.iterdir() if p.is_file() and p.suffix.lower() in PHOTO_EXTS)
     results = []
-    for src in sources:
-        dst = out_dir / f"{src.stem}.jpg"
-        if src.suffix.lower() in (".heic", ".heif"):
-            decode_heic_to_jpg(src, dst)
-            raw_path = dst
-        else:
+    with TemporaryDirectory() as tmp:
+        for i, src in enumerate(sources):
             raw_path = src
-
-        with Image.open(raw_path) as im:
-            im = ImageOps.exif_transpose(im).convert("RGB")
+            if src.suffix.lower() in (".heic", ".heif"):
+                raw_path = Path(tmp) / f"{i}.jpg"
+                decode_heic_to_jpg(src, raw_path)
+            with Image.open(raw_path) as raw:
+                im = ImageOps.exif_transpose(raw).convert("RGB")
             if is_black_frame(im):
                 raise RuntimeError(f"Black or empty image detected: {src.name}")
             im.thumbnail((max_px, max_px))
-            im.save(dst, format="JPEG", quality=quality)
-            iw, ih = im.size
-        results.append({"source": src.name, "output": str(dst), "width": iw, "height": ih})
+            for number in count(1):
+                suffix = "" if number == 1 else f"-{number}"
+                dst = out_dir / f"{src.stem}{suffix}.jpg"
+                if sheet_path and dst.resolve() == sheet_path.resolve():
+                    continue
+                try:
+                    stream = dst.open("xb")
+                except FileExistsError:
+                    continue
+                try:
+                    with stream:
+                        im.save(stream, format="JPEG", quality=quality)
+                except Exception:
+                    dst.unlink(missing_ok=True)
+                    raise
+                break
+            results.append(dict(source=src.name, output=str(dst), width=im.width, height=im.height))
 
     if sheet_path and results:
-        sheet_path = Path(sheet_path)
-        sheet_path.parent.mkdir(parents=True, exist_ok=True)
         cw, ch = 460, 360
         rows = math.ceil(len(results) / cols)
         sheet = Image.new("RGB", (cols * cw, rows * ch), (245, 245, 245))
@@ -112,7 +135,8 @@ def prepare_directory(src_dir: Path, out_dir: Path, *, max_px: int = 2000, quali
             sheet.paste(thumb, (x0 + (cw - thumb.width) // 2, y0 + 10 + (ch - 60 - thumb.height) // 2))
             label = f"{idx + 1:02d} {Path(item['output']).stem} ({item['width']}x{item['height']})"
             draw.text((x0 + 12, y0 + ch - 42), label[:46], fill=(20, 20, 20))
-        sheet.save(sheet_path)
+        with sheet_path.open("xb") as stream:
+            sheet.save(stream, format="PNG")
     return results
 
 

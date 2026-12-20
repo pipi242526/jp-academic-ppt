@@ -12,7 +12,8 @@ Features:
 """
 import json
 import math
-from chapters import chapter_title, page_plan
+from chart_metrics import bar_geometry, label_width as _est_meiryo_label_w_cm, widest_label
+from chapters import agenda_labels, chapter_title, page_plan
 from pathlib import Path
 from PIL import Image, ImageOps
 from io import BytesIO
@@ -191,17 +192,6 @@ def lock_chart_fonts(chart, font_name: str = FONT_JA, lang: str = "ja-JP"):
         _set_rpr_fonts(ep, font_name=font_name, lang=lang)
 
 
-def _est_meiryo_label_w_cm(text: str, size_pt: float, bold: bool = True) -> float:
-    """Conservative width estimate (cm) for a chart data label in Meiryo (+8% Mac CoreText safety margin)."""
-    em = sum(
-        0.32 if ch in ".,:" else (0.95 if ch == "%" else (0.64 if ord(ch) < 128 else 1.04))
-        for ch in text
-    )
-    if bold:
-        em *= 1.04
-    return em * size_pt * 0.0352778 * 1.08
-
-
 def style_chart_minimal(chart, pal: dict, vmax: float, chart_width_cm: float = 18.6,
                         num_fmt: str = '0.0"%"', show_legend: bool = True,
                         major_unit: float = None, label_pt: float = None,
@@ -226,28 +216,10 @@ def style_chart_minimal(chart, pal: dict, vmax: float, chart_width_cm: float = 1
         plot.gap_width = 95
         plot.overlap = 0
 
-    # Compute real bar width & center-to-center distance (cm) to auto-fit data-label & category-axis sizes
-    plot_w_cm = chart_width_cm * 0.86
-    slot_w_cm = plot_w_cm / n_cat
-    overlap_gap_ratio = max(0.0, -plot.overlap / 100.0)
-    units_per_slot = n_ser + max(0, n_ser - 1) * overlap_gap_ratio + (plot.gap_width / 100.0)
-    bar_w_cm = slot_w_cm / units_per_slot
-    inter_gap_cm = bar_w_cm * overlap_gap_ratio
+    slot_w_cm, bar_w_cm, inter_gap_cm = bar_geometry(
+        chart_width_cm, n_cat, n_ser, plot.gap_width, plot.overlap)
     center_dist_cm = bar_w_cm + inter_gap_cm
-
-    # Build representative formatted sample labels from actual chart values
-    sample_labels = []
-    suffix = ""
-    if '"' in num_fmt:
-        parts = num_fmt.split('"')
-        if len(parts) >= 2:
-            suffix = parts[1]
-    decimals = 1 if "0.0" in num_fmt else 0
-    for ser in series_list:
-        for v in ser.values:
-            if v is not None:
-                sample_labels.append(f"{float(v):.{decimals}f}{suffix}")
-    longest_lbl = max(sample_labels, key=len) if sample_labels else "99.9%"
+    longest_lbl = widest_label(series_list, num_fmt, default="99.9%")
 
     # Auto-fit data label font size so label fits cleanly inside bar width (never touches neighbor bar or label!)
     if label_pt is None:
@@ -680,13 +652,7 @@ def add_agenda(prs, items, pal, notes, *, pages=None):
     """Render chapter numbers and titles only. Use pages for automatic body numbering, without a visible page column."""
     if len(prs.slides) != 1:
         raise ValueError("Add the agenda immediately after the cover.")
-    labels = [str(item).strip() for item in items]
-    if (
-        not 3 <= len(labels) <= 5
-        or len(set(labels)) != len(labels)
-        or any(not t or len(t.splitlines()) != 1 for t in labels)
-    ):
-        raise ValueError("Use 3–5 distinct single-line agenda entries.")
+    labels = agenda_labels(items)
     if pages is not None and len(pages) != len(labels):
         raise ValueError("Supply one page label per entry.")
     if not notes or not notes.strip():
@@ -833,24 +799,23 @@ def add_photo(slide, path, x, y, w, h, subject, credit, pal, *,
     credit_clean = str(credit).strip() if credit else ""
     caption_clean = str(caption).strip() if caption else ""
     credit_lines = len(credit_clean.split("\n")) if credit_clean else 0
-    reserve = (0.62 if caption_clean else 0.0) + ((0.46 * credit_lines + 0.14) if credit_clean else (0.12 if caption_clean else 0.0))
+    caption_h = 0.68 * len(caption_clean.splitlines())
+    credit_h = 0.46 * credit_lines if credit_clean else 0.0
+    reserve = caption_h + credit_h + 0.08 * bool(caption_clean) + 0.08 * bool(credit_clean)
     if h <= reserve + 0.4:
         raise ValueError("Box height is too small for the photo and caption.")
     pic = picture_fit(slide, path, x, y, w, h - reserve, mode=mode, name=f"Photo_{subject}", crop=crop)
     pic._element.nvPicPr.cNvPr.set("descr", alt or subject)
-    paras = []
-    if caption_clean:
-        paras.append({"runs": [(caption_clean, 13.5, True, pal["sub"])], "line_spacing": 1.12, "space_after": 2 if credit_clean else 0})
-    if credit_clean:
-        paras.append({"runs": [(credit_clean, 8.5, False, blend_white(pal["sub"], 0.82))], "line_spacing": 1.15, "space_after": 0})
-    if paras:
-        pic_left_cm = pic.left / 360000.0
-        pic_bot_cm = (pic.top + pic.height) / 360000.0
-        pic_w_cm = pic.width / 360000.0
-        add_textbox(
-            slide, pic_left_cm, pic_bot_cm + 0.08, pic_w_cm, max(0.68, reserve),
-            paras, name=f"PhotoCredit_{subject}", align=PP_ALIGN.LEFT
-        )
+    top = (pic.top + pic.height) / 360000.0
+    for role, text, height, size, bold, color in (
+        ("PhotoCaption", caption_clean, caption_h, 13.5, True, pal["sub"]),
+        ("PhotoCredit", credit_clean, credit_h, 8.5, False, blend_white(pal["sub"], 0.82)),
+    ):
+        if text:
+            add_textbox(slide, pic.left / 360000.0, top + 0.08, pic.width / 360000.0, height,
+                        [{"runs": [(text, size, bold, color)], "line_spacing": 1.12, "space_after": 0}],
+                        name=f"{role}_{subject}", align=PP_ALIGN.LEFT)
+            top += height + 0.08
     return pic
 
 

@@ -84,6 +84,8 @@ def _reset(data, step):
         data.pop("palette", None)
     del entries[index:]
     data["pending"] = None
+    if step == "direction":
+        data.pop("saved_agenda", None)
     data.pop("checks", None)
     data.pop("files", None)
 
@@ -94,18 +96,24 @@ def revise(project, step):
     _write(project, data)
 
 
-def plan(project, pages=None, requirements=None, *, custom_sample=None):
+def plan(project, pages=None, requirements=None, *, custom_sample=None, agenda=None):
     """Store constraints without approving a review step."""
-    from chapters import page_plan
+    from chapters import agenda_labels, page_plan
     data = _load(project)
     if pages is not None:
         page_plan(pages)
-    for field, value in (("requirements", requirements), ("chapter_pages", pages), ("custom_sample", custom_sample)):
+    if agenda is not None:
+        agenda = agenda_labels(agenda)
+    for field, value in (("requirements", requirements), ("chapter_pages", pages),
+                         ("agenda", agenda), ("custom_sample", custom_sample)):
         if value is None or data.get(field) == value:
             continue
         if data.get("pending") or _next(data) == "final":
             raise ValueError("Reopen the affected review before changing the plan")
         data[field] = value
+    if (data.get("agenda") and data.get("chapter_pages")
+            and len(data["agenda"]) != len(data["chapter_pages"])):
+        raise ValueError("目录标题数与章节页段数不符")
     _write(project, data)
 
 
@@ -157,7 +165,8 @@ def _sample(project, deck, data):
 
 def _rules(data):
     palette = next((r.get("colors") for r in data["history"] if r["step"] == "palette"), None)
-    return dict(chapter_pages=data.get("chapter_pages"), palette=palette,
+    return dict(chapter_pages=data.get("chapter_pages"), agenda=data.get("agenda") or data.get("saved_agenda"),
+                palette=palette,
                 custom_sample=data.get("custom_sample", False))
 
 
@@ -280,7 +289,7 @@ def rules(data, sample):
 
 
 def save(prs, project, filename, stage, *, no_photo=None, no_table=None):
-    from deck_structure import require_structure
+    from deck_structure import require_structure, deck_agenda
     data = check(project, stage)
     dst = (Path(project) / filename).resolve()
     relative = dst.relative_to(Path(project).resolve()).as_posix()
@@ -296,6 +305,9 @@ def save(prs, project, filename, stage, *, no_photo=None, no_table=None):
         if flag is not None:
             data.setdefault("media", {})[key] = flag
     require_structure(prs, sample=sample, **rules(data, sample))
+    if not sample and not data.get("agenda"):
+        # Preserve older projects without claiming a user approved the extracted list.
+        data["saved_agenda"] = deck_agenda(prs)
     dst.parent.mkdir(parents=True, exist_ok=True)
     prs.save(str(dst))
     data.setdefault("files", {})[relative] = stage
@@ -330,6 +342,7 @@ def main():
     cmd.add_parser("status")
     config = cmd.add_parser("plan")
     config.add_argument("--pages", nargs="+")
+    config.add_argument("--agenda", nargs="+", help="Ordered titles without chapter numbers")
     config.add_argument("--requirements")
     config.add_argument("--custom-sample", action=argparse.BooleanOptionalAction, default=None)
     ask = cmd.add_parser("prompt")
@@ -353,7 +366,7 @@ def main():
     args = ap.parse_args()
     try:
         if args.cmd == "plan":
-            plan(args.project, args.pages, args.requirements, custom_sample=args.custom_sample)
+            plan(args.project, args.pages, args.requirements, custom_sample=args.custom_sample, agenda=args.agenda)
         elif args.cmd == "prompt":
             prompt(args.project, args.step, proposal=args.proposal, recommend=args.recommend, deck=args.deck,
                    palette=args.palette)

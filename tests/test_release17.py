@@ -76,7 +76,7 @@ class Release17Tests(unittest.TestCase):
                 crop={"top": 0.0, "bottom": 0.20, "left": 0.0, "right": 0.0}
             )
             self.assertAlmostEqual(pic.width / pic.height, 1.25, places=2)
-            cap = next(sh for sh in deck.slides[0].shapes if sh.name == "PhotoCredit_公園")
+            cap = next(sh for sh in deck.slides[0].shapes if sh.name == "PhotoCaption_公園")
             self.assertEqual(cap.text.strip(), "図1  公園の池と遊歩道")
             self.assertNotIn("出典", cap.text)
 

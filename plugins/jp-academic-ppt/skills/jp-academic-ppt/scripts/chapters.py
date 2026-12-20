@@ -3,6 +3,14 @@ import re
 import unicodedata
 
 
+def agenda_labels(items):
+    labels = [str(item).strip() for item in items]
+    if (not 3 <= len(labels) <= 5 or len(set(labels)) != len(labels)
+            or any(not t or len(t.splitlines()) != 1 for t in labels)):
+        raise ValueError("Use 3–5 distinct single-line agenda entries.")
+    return labels
+
+
 def page_plan(pages):
     """One inclusive, contiguous range per agenda item, including a listed summary."""
     plan = {}
