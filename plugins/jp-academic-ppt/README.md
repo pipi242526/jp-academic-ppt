@@ -1,4 +1,4 @@
-# JP Academic PPT v1.7.1 · 2026-12-20
+# JP Academic PPT v1.7.2 · 2026-12-20
 
 日本大学课堂、实地调查、ゼミ、文献阅读和提案发表共用的 PowerPoint 插件。以用户的原始材料为准，保留个人经历、日语表达及课程规定。用日语备注说明每页内容，把观察和推测分开。[CF-R](skills/jp-academic-ppt/references/academic-reading.md) 和[学术写作](skills/jp-academic-ppt/references/academic-writing.md) 已内置，优先复用宿主现有能力，按需补缺。
 

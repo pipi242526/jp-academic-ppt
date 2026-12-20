@@ -2,7 +2,7 @@
 
 <img src="./plugins/jp-academic-ppt/assets/logo.png" alt="jp-academic-ppt icon" width="128" height="128" />
 
-# JP Academic PPT v1.7.1 · 2026-12-20
+# JP Academic PPT v1.7.2 · 2026-12-20
 
 **日本大学课堂、实地调查与研究发表的原生 PowerPoint 制作和质检**
 
@@ -10,9 +10,9 @@ Claude Code · Codex · Antigravity · Agent Skills
 
 </div>
 
-三个插件清单共用版本 `1.7.1+20261220`。支持照片预处理、原生表格与图表、日语讲稿和点击动画。方向、配色和三页样稿分别确认，已明确的选择直接沿用。论文转发表优先复用 CF-R 和学术写作，缺项由内置方法补齐。
+三个插件清单共用版本 `1.7.2+20261220`。支持照片预处理、原生表格与图表、日语讲稿和点击动画。方向、配色和三页样稿分别确认，已明确的选择直接沿用。论文转发表优先复用 CF-R 和学术写作，缺项由内置方法补齐。
 
-本版保护照片原件，核对图题与已确认的目录。见[更新记录](docs/CHANGELOG.md)和[验收方法](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/quality-check.md)。
+本版加强图表、目录编号和页码核对，支持按推荐顺序选色。见[更新记录](docs/CHANGELOG.md)和[验收方法](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/quality-check.md)。
 
 ## 效果一览
 
@@ -97,7 +97,7 @@ git clone https://github.com/pipi242526/jp-academic-ppt.git
 
 ## 环境依赖
 
-需要 Python 3.10+ 和日文字体。以下命令在同一 Python 环境运行。使用 uv 时可加前缀 `uv run --with python-pptx --with pillow`。
+需要 Python 3.10+ 和日文字体。以下命令在同一 Python 环境运行。在技能目录运行 `python3 scripts/runtime.py` 可探测现有 Python 和 uv 离线缓存。用输出的命令替换示例中的 `python3`。
 
 ```bash
 python3 -m pip install "python-pptx>=1.0" "pillow>=10"
@@ -138,7 +138,7 @@ python3 scripts/check_jp_deck.py "$deck" "$preview" --minutes 8 --cpm 300
 
 [技能入口](plugins/jp-academic-ppt/skills/jp-academic-ppt/SKILL.md)链接到学术规范和版式指南。[配色说明](plugins/jp-academic-ppt/skills/jp-academic-ppt/references/palettes.md)列出色板和命令示例。预览与正式稿使用同一份 `scripts/palettes.json`。
 
-在仓库根目录运行 `python3 -m unittest discover -s tests -v`。测试使用临时目录和通用示例材料。
+在仓库根目录运行 `python3 -m unittest discover -s tests -v`。测试使用临时目录和通用示例材料。发布前先暂存待发布文件再运行测试，自动扫描 Git 暂存内容中的学号、邮箱、本机路径及误入的文档。可单独运行 `python3 tests/test_privacy.py`。姓名和图片另作人工复核。
 
 ## 自动质检项（`check_jp_deck.py`）
 
@@ -146,7 +146,7 @@ python3 scripts/check_jp_deck.py "$deck" "$preview" --minutes 8 --cpm 300
 
 | 检测项 | 检查范围 |
 | :--- | :--- |
-| **发表结构** | 封面标题、第 2 页目录标题及 3～5 个不同条目、目录无右侧页段、倒数第二页总结、末页文献。讲稿和目录与正文的对应关系另作人工复核 |
+| **发表结构** | 封面标题、第 2 页目录标题及 3～5 个不同条目、目录编号连续、无右侧页段、封面后逐页核对页码、倒数第二页总结、末页文献。讲稿和目录与正文的对应关系另作人工复核 |
 | **图表与出典** | 核对正文内有标记的嵌入照片及有内容的原生表格，拦截多余的本人原稿自引。照片内容、授权和外部出处需人工核实 |
 | **主题字体锁定** | 检查主题东亚字体缺失和日中字体配置中的部分回退字体 |
 | **图表东亚字体** | 检查所有 `ppt/charts/chart*.xml` 的 `<a:defRPr>` 是否漏写 `a:ea`（防止纯汉字图例变宋体） |

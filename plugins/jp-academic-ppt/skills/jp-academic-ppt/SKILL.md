@@ -5,7 +5,7 @@ description: >-
   论文转发表默认使用 CF-R 精读和学术写作，优先复用已有能力，缺项自动用内置版。支持日语发表、日语讲稿、12 套配色、三步交互确认和版式检查。
 ---
 
-# JP Academic PPT v1.7.1 · 2026-12-20
+# JP Academic PPT v1.7.2 · 2026-12-20
 
 新作或重做先读[确认流程](references/workflow.md)，用 `python3 scripts/review.py "$project" status` 续做。使用工作区内独立项目目录，保留原件。仅质检或局部修改直达对应步骤，其他问题列作建议。
 
@@ -35,4 +35,4 @@ description: >-
 
 按[质检与放映](references/quality-check.md)逐页检查实图和实际文件，复核章节、讲稿和时长、图表、出处及与原文的对应。动画或用户要求实测时验证实际放映。修复后重检。交付原生 PPTX，说明页数、主要结构、照片和表格位置、检查结果与待确认项。
 
-脚本相对本技能目录运行。Python 3.10+、python-pptx>=1.0、Pillow>=10，需日文字体。预览字体可用 JP_PPT_FONT、JP_PPT_FONT_BOLD、JP_PPT_FONT_ZH 指定。遇到 CHART_NATIVE_PREVIEW_REQUIRED 时使用 PowerPoint 或 LibreOffice 导出整稿实图，保留原生图表。
+脚本相对本技能目录运行。依赖缺失时运行 `python3 scripts/runtime.py`，后续用输出的命令替换 `python3`。Python 3.10+、python-pptx>=1.0、Pillow>=10，需日文字体。预览字体可用 JP_PPT_FONT、JP_PPT_FONT_BOLD、JP_PPT_FONT_ZH 指定。遇到 CHART_NATIVE_PREVIEW_REQUIRED 时使用 PowerPoint 或 LibreOffice 导出整稿实图，保留原生图表。

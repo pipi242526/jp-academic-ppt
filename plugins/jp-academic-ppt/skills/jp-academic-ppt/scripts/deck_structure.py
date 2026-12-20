@@ -8,6 +8,7 @@ import unicodedata
 from chapters import CHAPTER_PREFIX, NUMBER_LIKE, page_plan
 
 from pptx.enum.shapes import MSO_SHAPE_TYPE
+from pptx.oxml.ns import qn
 
 OUTLINE = {
     "目次",
@@ -49,8 +50,13 @@ def _text(shapes, width, height):
 def _parts(prs, slide):
     rows = list(_text(slide.shapes, prs.slide_width, prs.slide_height))
     rows.sort(key=lambda row: row[:2])
-    words = [_key(row[2]) for row in rows]
-    return (words[0], words[1:]) if words else ("", [])
+    if not rows:
+        return "", []
+    title = _key(rows[0][2])
+    body = [unicodedata.normalize("NFKC", row[2]) for row in rows[1:]]
+    if title in OUTLINE:
+        body = [re.sub(r"^0[1-5]\s+", "", line) for line in body]
+    return title, [_key(line) for line in body]
 
 
 def _agenda_items(lines):
@@ -99,7 +105,7 @@ def content_pages(prs, sample=False):
     for i, slide in enumerate(prs.slides, 1):
         if (
             (not sample and (i <= 2 or i > len(prs.slides) - 2))
-            or (sample and _page(_visible(prs, slide)) < 3)
+            or (sample and _page(_visible(prs, slide), prs.slide_height) < 3)
             or slide._element.get("show", "1") in ("0", "false", "off")
         ):
             continue
@@ -128,6 +134,19 @@ def _page_issues(prs, slide):
     return []
 
 
+def _agenda_numbers(prs, slide, items):
+    # Re-exported decks may lose all shape names. Read the numbers in visual order.
+    rows = sorted(_text(slide.shapes, prs.slide_width, prs.slide_height), key=lambda row: row[:2])
+    nums = []
+    for _, x, line in rows:
+        match = re.match(r"^(0[1-5])(?=$|[.、:)\s])", unicodedata.normalize("NFKC", line))
+        if match and x <= prs.slide_width * .53:
+            nums.append(match[1])
+    if nums != [f"{i:02d}" for i in range(1, len(items) + 1)]:
+        return ["P02 目录章节编号或顺序错误，应从 01 连续对应各项"]
+    return []
+
+
 def _chapter_issues(prs, items, pages):
     """Check the sequence even on older files, plus exact boundaries with a plan."""
     def visible(slide):
@@ -135,14 +154,7 @@ def _chapter_issues(prs, items, pages):
 
     slides = list(prs.slides)
     errors = []
-    agenda = sorted((s for s in visible(slides[1]) if s.has_text_frame
-                     and s.name.startswith(("AgendaNumber_", "AgendaItem_"))),
-                    key=lambda s: (s.top, s.left))
-    if agenda:
-        nums = [s.text.strip() for s in agenda if s.name.startswith("AgendaNumber_")]
-        labels = [_key(s.text) for s in agenda if s.name.startswith("AgendaItem_")]
-        if nums != [f"{i:02d}" for i in range(1, len(items)+1)] or labels != items:
-            errors.append("P02 目录章节编号或顺序错误，应从 01 连续对应各项")
+    errors.extend(_agenda_numbers(prs, slides[1], items))
     listed = items[-1] in SUMMARY
     if any(item in SUMMARY for item in items[:-1]):
         errors.append("P02 总结须排在目录最后一项")
@@ -229,18 +241,37 @@ def _visible(prs, slide):
     return list(_content(slide.shapes, prs.slide_width, prs.slide_height))
 
 
-def _page(shapes):
-    labels = [s.text.strip() for s in shapes if s.name == "PageNumber" and s.has_text_frame]
+def _footer(s, height):
+    return s.has_text_frame and (s.name == "PageNumber" or
+                                 (s.top >= .91 * height and s.text.strip().isdecimal()))
+
+
+def _page(shapes, height):
+    labels = [unicodedata.normalize("NFKC", s.text.strip()) for s in shapes if _footer(s, height)]
     if not labels and not any(s.name == "SlideTitle" for s in shapes):
         return 1
     return int(labels[0]) if len(labels) == 1 and re.fullmatch(r"\d{1,4}", labels[0]) else 0
 
 
-def _signature(shapes, page):
+def _chart_data(chart):
+    # Keep each series name, indexed category labels and values together, including XY plots.
+    result = []
+    for series in chart._chartSpace.xpath(".//c:ser"):
+        fields = {}
+        for key in ("tx", "cat", "val", "xVal", "yVal", "bubbleSize"):
+            node = series.find(qn("c:" + key))
+            if node is not None:
+                fields[key] = [(v.getparent().get("idx"), v.text) for v in node.iter(qn("c:v"))]
+        result.append(fields)
+    return result
+
+
+def _signature(shapes, page, height, *, legacy=False):
     """Use visible content and geometry, ignoring IDs, notes and ZIP metadata."""
     parts = []
+    chart_data = False
     for s in shapes:
-        if s.name in ("PageNumber", "SlideCitation") or s.name.startswith("PhotoCredit"):
+        if _footer(s, height) or s.name == "SlideCitation" or s.name.startswith("PhotoCredit"):
             continue
         if s.has_text_frame and s.text.strip():
             value = ["text", " ".join(s.text.split()),
@@ -252,16 +283,21 @@ def _signature(shapes, page):
         elif s.has_table:
             value = ["table", [c.text for c in s.table.iter_cells()]]
         elif s.has_chart:
-            value = ["chart", str(s.chart.chart_type), [list(v.values) for v in s.chart.series]]
+            chart_data = not legacy
+            values = _chart_data(s.chart) if chart_data else [list(v.values) for v in s.chart.series]
+            value = ["chart", str(s.chart.chart_type), values]
         else:
             continue
         parts.append([value, [round(v / 36000) for v in (s.left, s.top, s.width, s.height)]])
     key = json.dumps(sorted(parts, key=str), ensure_ascii=False)
-    return dict(page=page, digest=hashlib.sha256(key.encode()).hexdigest())
+    signature = dict(page=page, digest=hashlib.sha256(key.encode()).hexdigest())
+    if chart_data:
+        signature["chart_labels"] = True
+    return signature
 
 
 def sample_signature(prs):
-    return [_signature(shapes, _page(shapes)) for shapes in
+    return [_signature(shapes, _page(shapes, prs.slide_height), prs.slide_height) for shapes in
             (_visible(prs, slide) for slide in prs.slides)]
 
 
@@ -274,7 +310,7 @@ def _sample_issues(prs, pages, custom, agenda):
     errors = []
     for i, slide in enumerate(prs.slides, 1):
         shapes = _visible(prs, slide)
-        n = _page(shapes)
+        n = _page(shapes, prs.slide_height)
         if not n or n in seen:
             errors.append(f"样稿第{i}张缺少正式页码或页码重复")
             continue
@@ -295,7 +331,9 @@ def _sample_issues(prs, pages, custom, agenda):
                 errors.append(f"P{n:02} 应去掉章节编号")
             if n == 2:
                 errors.extend(_page_issues(prs, slide))
-                errors.extend(_agenda_errors(_agenda_items(_parts(prs, slide)[1]), agenda))
+                items = _agenda_items(_parts(prs, slide)[1])
+                errors.extend(_agenda_errors(items, agenda))
+                errors.extend(_agenda_numbers(prs, slide, items))
             continue
         match = CHAPTER_PREFIX.match(text)
         if not match or NUMBER_LIKE.match(unicodedata.normalize("NFKC", text[match.end():])):
@@ -328,7 +366,10 @@ def structural_issues(prs, *, sample=False, no_photo=False, no_table=False, chap
     for i, slide in enumerate(slides, 1):
         if slide._element.get("show", "1").lower() in ("0", "false", "off"):
             problems.append(f"P{i:02d} 页面被隐藏")
-        if palette and _palette_issue(_visible(prs, slide), palette):
+        shapes = _visible(prs, slide)
+        if not sample and i > 1 and _page(shapes, prs.slide_height) != i:
+            problems.append(f"P{i:02d} 页码缺失、重复或与实际页序不符，应为 {i}")
+        if palette and _palette_issue(shapes, palette):
             problems.append(f"P{i:02d} 标题或目录颜色与已选配色不符")
         if _self_citation(slide):
             problems.append(f"P{i:02d} 删除本人原稿自引，保留真实外部出处")
@@ -347,7 +388,8 @@ def structural_issues(prs, *, sample=False, no_photo=False, no_table=False, chap
     for expected in approved or []:
         n = expected["page"]
         shapes = _visible(prs, slides[n-1]) if 1 <= n <= len(slides) else []
-        if not shapes or _page(shapes) != n or _signature(shapes, n) != expected:
+        if (not shapes or _page(shapes, prs.slide_height) != n
+                or _signature(shapes, n, prs.slide_height, legacy="chart_labels" not in expected) != expected):
             problems.append(f"P{n:02} 与已确认样稿的内容或版式不符，请核对或重新确认")
     if not any(
         any(

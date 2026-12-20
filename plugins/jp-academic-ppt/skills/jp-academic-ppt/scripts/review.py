@@ -243,6 +243,10 @@ def answer(project, request_id, choice):
         _write(project, data)
         return
     if step == "palette":
+        ordinal = re.fullmatch(r"第\s*([1-4一二三四])\s*(?:个|套|组|项|款)?", choice)
+        if ordinal:
+            pos = ordinal[1].translate(str.maketrans("一二三四", "1234"))
+            choice = options[int(pos) - 1]
         if choice in options:
             choice = choice.split()[0]
         if not (choice.isdecimal() or choice in ("沿用原稿", "沿用参考稿") or choice.startswith("#")):
